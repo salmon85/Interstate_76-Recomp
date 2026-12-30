@@ -370,6 +370,9 @@ static void *watchdog_thread(void *arg) {
         fprintf(stderr, "[walk] state: 5A7CD0=%08X 504C1C=%08X 4FE534=%08X 5DCF98=%08X 5DCF7C=%08X 4C2164=%08X 5DCEA0=%08X 541030=%08X 541034=%08X 504C00=%08X sh164=%08X\n",
                 MEM32(0x5A7CD0), MEM32(0x504C1C), MEM32(0x4FE534), MEM32(0x5DCF98), MEM32(0x5DCF7C), MEM32(0x4C2164),
                 MEM32(0x5DCEA0), MEM32(0x541030), MEM32(0x541034), MEM32(0x504C00), MEM32(0x10D2164));
+        { uint32_t b = MEM32(0x10D2170); char t[32]; int j;
+          for (j = 0; j < 31; j++) { t[j] = (char)MEM8(b + 0x5Du + (uint32_t)j); if (!t[j]) break; } t[j] = 0;
+          fprintf(stderr, "[walk] shell req: base=%08X name@+5D='%s' sh170=%08X sh2180=%08X\n", b, t, MEM32(0x10D2170), MEM32(0x10D2180)); }
         for (uint32_t h = 0x52DBA8u; h < 0x52FB5Cu; h += 4) {
             uint32_t n = MEM32(h); if (!n) continue;
             fprintf(stderr, "[walk] head %08X:", h);
