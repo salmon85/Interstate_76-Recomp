@@ -88,6 +88,9 @@ PATCHES = {
         0x01011710: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(8, MEM32(0x1056C2C), MEM32(0x10D2164), 0); }',
         0x01011B2D: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(9, MEM32(0x1056C2C), MEM32(0x10D2164), MEM32(0x5DCEA0)); }',
         0x0101079C: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(10, 0, 0, 0); }',
+        0x0101E4ED: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(12, MEM32(esp + 0x7C), MEM32(0x5DCEA0), 0); }',
+        0x0101EAF0: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(13, MEM32(esp + 0x7C), MEM32(0x5DCEA0), 0); }',
+        0x0101EB52: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(14, MEM32(esp + 0x7C), MEM32(0x5DCEA0), 0); }',
     },
 }
 
