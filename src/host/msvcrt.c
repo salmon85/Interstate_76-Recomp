@@ -206,7 +206,11 @@ static void m_fopen(void) {
     const char *gpath = G(A32(0)), *mode = G(A32(1));
     char hp[1024];
     int wr = mode && (strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+'));
-    if (!hpath(gpath, hp, sizeof hp, wr)) CRET(0);
+    if (!hpath(gpath, hp, sizeof hp, wr)) {
+        fprintf(stderr, "[msvcrt] fopen \"%s\" (%s): not found\n", gpath ? gpath : "(null)", mode ? mode : "?");
+        CRET(0);
+    }
+    if (i76_verbose) fprintf(stderr, "[msvcrt] fopen \"%s\" -> %s\n", gpath, hp);
     char m[8]; size_t k = 0;
     for (const char *p = mode ? mode : "r"; *p && k < sizeof m - 1; p++) {
         if (*p == 't' || *p == 'c' || *p == 'n') continue;

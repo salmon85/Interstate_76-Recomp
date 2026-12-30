@@ -17,7 +17,16 @@ generated source either (the lifted C is written to the gitignored
 | Lift | `I76.EXE` + `I76SHELL.DLL` + `STRLKUP.DLL` + `ZDX5DRAW.DLL`: 6,787 functions, 0 lift errors |
 | Boot | CRT, CD checks (CD1/CD2 volume labels), DirectDraw 640x480x8, DirectSound, GDI fonts |
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
-| Campaign, missions, 3D | next |
+| OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
+| CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
+| Campaign, missions, 3D | not yet — TRAINING / NEW TRIP hit a NULL in the shell vehicle table (see `docs/NOTES.md`) |
+
+Scripted headless input for testing:
+
+```sh
+I76_AUTO="2500:move:218:310,3000:click:218:310,5000:shot:menu.bmp" \
+  ./build/i76 --game game --run --headless --watchdog 7
+```
 
 ## Outside CD-ROM drives
 

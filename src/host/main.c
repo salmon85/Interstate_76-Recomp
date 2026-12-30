@@ -21,9 +21,19 @@
 #include "host.h"
 #include "i76.h"
 #include <pthread.h>
+#include <ucontext.h>
+#include <execinfo.h>
 
 int i76_headless, i76_frames;
 const char *i76_shot;
+static char g_orig_cwd[PATH_MAX];
+static const char *abs_path(const char *s) {
+    static char bufs[8][PATH_MAX]; static int k;
+    char *b = bufs[k++ & 7];
+    if (s[0] == '/' || !g_orig_cwd[0]) snprintf(b, PATH_MAX, "%s", s);
+    else snprintf(b, PATH_MAX, "%s/%s", g_orig_cwd, s);
+    return b;
+}
 static long g_frames;
 static const char *g_dump_every_ms;
 static uint32_t g_start_ms;
@@ -79,6 +89,10 @@ static int dump_shot(const char *path) {
     frame_rgb(px, w, h, pitch, bpp, pal, rgb, ow, oh);
     return write_bmp(path, rgb, ow, oh);
 }
+static void on_proc_msg(uint32_t hwnd, uint32_t msg, uint32_t w, uint32_t l) {
+    if (getenv("I76_MSGS") || (i76_verbose && msg >= 0xC000))
+        fprintf(stderr, "[msg] hwnd=%X msg=%04X w=%08X l=%08X\n", hwnd, msg, w, l);
+}
 static void on_primary(void) {
     g_frames++;
     if (i76_frames && g_frames >= i76_frames) {
@@ -88,8 +102,93 @@ static void on_primary(void) {
     }
 }
 static unsigned g_last_seq;
+/* ---- scripted headless input (I76_AUTO): "MS:OP[:ARGS],..." ---------------- */
+#define WM_MOUSEMOVE 0x200
+#define WM_LBUTTONDOWN 0x201
+#define WM_LBUTTONUP 0x202
+#define WM_RBUTTONDOWN 0x204
+#define WM_RBUTTONUP 0x205
+typedef struct { uint32_t at; int kind; int a, b; char path[256]; } astep_t;
+enum { A_MOVE = 1, A_CLICK, A_RCLICK, A_LDOWN, A_LUP, A_RDOWN, A_RUP, A_KEYDOWN, A_KEYUP, A_SHOT, A_WAIT };
+static astep_t g_auto[256];
+static int g_nauto, g_auto_i, g_auto_ready;
+static const struct { const char *name; uint32_t vk, scan; } g_keynames[] = {
+    { "esc", 0x1B, 0x01 }, { "enter", 0x0D, 0x1C }, { "space", 0x20, 0x39 }, { "tab", 0x09, 0x0F },
+    { "shift", 0x10, 0x2A }, { "ctrl", 0x11, 0x1D }, { "alt", 0x12, 0x38 },
+    { "up", 0x26, 0xC8 }, { "down", 0x28, 0xD0 }, { "left", 0x25, 0xCB }, { "right", 0x27, 0xCD },
+    { "f1", 0x70, 0x3B }, { "f2", 0x71, 0x3C }, { "f3", 0x72, 0x3D }, { "f4", 0x73, 0x3E },
+    { "f5", 0x74, 0x3F }, { "f6", 0x75, 0x40 }, { "f7", 0x76, 0x41 }, { "f8", 0x77, 0x42 },
+    { "f9", 0x78, 0x43 }, { "f10", 0x79, 0x44 }, { "f11", 0x7A, 0x57 }, { "f12", 0x7B, 0x58 },
+};
+static int key_lookup(const char *n, uint32_t *vk, uint32_t *scan) {
+    for (size_t i = 0; i < sizeof g_keynames / sizeof *g_keynames; i++)
+        if (!strcmp(n, g_keynames[i].name)) { *vk = g_keynames[i].vk; *scan = g_keynames[i].scan; return 1; }
+    if (n[0] && !n[1] && n[0] >= 'a' && n[0] <= 'z') { *vk = (uint32_t)(n[0] - 'a' + 'A'); *scan = 0; return 1; }
+    if (n[0] && !n[1] && n[0] >= '0' && n[0] <= '9') { *vk = (uint32_t)n[0]; *scan = 0; return 1; }
+    return 0;
+}
+static void auto_add(uint32_t at, int kind, int a, int b, const char *path) {
+    if (g_nauto >= (int)(sizeof g_auto / sizeof *g_auto)) return;
+    astep_t *s = &g_auto[g_nauto++];
+    memset(s, 0, sizeof *s);
+    s->at = at; s->kind = kind; s->a = a; s->b = b;
+    if (path) snprintf(s->path, sizeof s->path, "%s", path);
+}
+static void auto_parse(void) {
+    const char *env = getenv("I76_AUTO");
+    if (!env || !*env) return;
+    char buf[8192];
+    snprintf(buf, sizeof buf, "%s", env);
+    for (char *tok = strtok(buf, ","); tok; tok = strtok(NULL, ",")) {
+        while (*tok == ' ') tok++;
+        int ms = atoi(tok);
+        char *c1 = strchr(tok, ':'); if (!c1) continue; *c1++ = 0;
+        char *c2 = strchr(c1, ':'); if (c2) *c2++ = 0;
+        if (!strcmp(c1, "move") && c2) { int x, y; if (sscanf(c2, "%d:%d", &x, &y) == 2) auto_add((uint32_t)ms, A_MOVE, x, y, NULL); }
+        else if (!strcmp(c1, "click") && c2) { int x, y; if (sscanf(c2, "%d:%d", &x, &y) == 2) { auto_add((uint32_t)ms, A_CLICK, x, y, NULL); auto_add((uint32_t)ms + 80, A_LUP, x, y, NULL); } }
+        else if (!strcmp(c1, "rclick") && c2) { int x, y; if (sscanf(c2, "%d:%d", &x, &y) == 2) { auto_add((uint32_t)ms, A_RCLICK, x, y, NULL); auto_add((uint32_t)ms + 80, A_RUP, x, y, NULL); } }
+        else if (!strcmp(c1, "ldown") && c2) { int x, y; if (sscanf(c2, "%d:%d", &x, &y) == 2) auto_add((uint32_t)ms, A_LDOWN, x, y, NULL); }
+        else if (!strcmp(c1, "lup") && c2) { int x, y; if (sscanf(c2, "%d:%d", &x, &y) == 2) auto_add((uint32_t)ms, A_LUP, x, y, NULL); }
+        else if (!strcmp(c1, "keydown") && c2) { uint32_t vk, sc; if (key_lookup(c2, &vk, &sc)) auto_add((uint32_t)ms, A_KEYDOWN, (int)vk, (int)sc, NULL); }
+        else if (!strcmp(c1, "keyup") && c2) { uint32_t vk, sc; if (key_lookup(c2, &vk, &sc)) auto_add((uint32_t)ms, A_KEYUP, (int)vk, (int)sc, NULL); }
+        else if (!strcmp(c1, "key") && c2) { uint32_t vk, sc; if (key_lookup(c2, &vk, &sc)) { auto_add((uint32_t)ms, A_KEYDOWN, (int)vk, (int)sc, NULL); auto_add((uint32_t)ms + 90, A_KEYUP, (int)vk, (int)sc, NULL); } }
+        else if (!strcmp(c1, "shot") && c2) auto_add((uint32_t)ms, A_SHOT, 0, 0, c2);
+        else if (!strcmp(c1, "wait")) auto_add((uint32_t)ms, A_WAIT, 0, 0, NULL);
+    }
+    g_auto_ready = g_nauto > 0;
+}
+static void auto_run(void) {
+    if (!g_auto_i && !g_auto_ready) { auto_parse(); }
+    if (!g_auto_ready) return;
+    uint32_t now = g_start_ms ? hle_ticks_ms() - g_start_ms : 0;
+    while (g_auto_i < g_nauto && g_auto[g_auto_i].at <= now) {
+        astep_t *s = &g_auto[g_auto_i++];
+        if (i76_verbose) {
+            int l, t, r, b; uint32_t h = hle_first_hwnd();
+            hle_window_screen_rect(h, &l, &t, &r, &b);
+            fprintf(stderr, "[auto] %u ms: op %d (%d,%d); win %08X %s rect %d,%d-%d,%d\n", now, s->kind, s->a, s->b,
+                    h, hle_window_class(h), l, t, r, b);
+        }
+        switch (s->kind) {
+        case A_MOVE: hle_input_mouse(WM_MOUSEMOVE, s->a, s->b); break;
+        case A_CLICK: hle_input_mouse(WM_MOUSEMOVE, s->a, s->b); hle_input_mouse(WM_LBUTTONDOWN, s->a, s->b); break;
+        case A_RCLICK: hle_input_mouse(WM_MOUSEMOVE, s->a, s->b); hle_input_mouse(WM_RBUTTONDOWN, s->a, s->b); break;
+        case A_LDOWN: hle_input_mouse(WM_LBUTTONDOWN, s->a, s->b); break;
+        case A_LUP: hle_input_mouse(WM_LBUTTONUP, s->a, s->b); break;
+        case A_RDOWN: hle_input_mouse(WM_RBUTTONDOWN, s->a, s->b); break;
+        case A_RUP: hle_input_mouse(WM_RBUTTONUP, s->a, s->b); break;
+        case A_KEYDOWN: hle_input_key(1, (uint32_t)s->a, (uint32_t)s->b); break;
+        case A_KEYUP: hle_input_key(0, (uint32_t)s->a, (uint32_t)s->b); break;
+        case A_SHOT: dump_shot(abs_path(s->path)); break;
+        case A_WAIT: break;
+        }
+        if (i76_verbose) fprintf(stderr, "[auto] %u ms: %d (%d,%d)\n", now, s->kind, s->a, s->b);
+    }
+}
 static void i76_pump(void) {
     hle_screen_pump();
+    if (!g_start_ms) g_start_ms = hle_ticks_ms();
+    auto_run();
     const uint8_t *px; const uint32_t *pal; int w, h, pitch, bpp; unsigned seq;
     if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq)) return;
     if (seq != g_last_seq) {
@@ -134,7 +233,6 @@ static void report(const char *why) {
 
 static void on_fault(int sig, siginfo_t *si, void *uc) {
     static volatile int once;
-    (void)uc;
     if (__sync_lock_test_and_set(&once, 1)) _exit(3);
     char why[96];
     uintptr_t a = (uintptr_t)si->si_addr, base = (uintptr_t)g_mem_base;
@@ -142,6 +240,15 @@ static void on_fault(int sig, siginfo_t *si, void *uc) {
         snprintf(why, sizeof why, "fault: signal %d at guest 0x%08X", sig, (uint32_t)(a - base));
     else
         snprintf(why, sizeof why, "fault: signal %d, host address %p", sig, si->si_addr);
+    if (uc) {
+        ucontext_t *u = (ucontext_t *)uc;
+        fprintf(stderr, "[host] host RIP=%016llx RSP=%016llx\n",
+                (unsigned long long)u->uc_mcontext.gregs[REG_RIP], (unsigned long long)u->uc_mcontext.gregs[REG_RSP]);
+        void *bt[32];
+        int n = backtrace(bt, 32);
+        fprintf(stderr, "[host] backtrace:\n");
+        backtrace_symbols_fd(bt, n, 2);
+    }
     report(why);
     _exit(3);
 }
@@ -180,6 +287,7 @@ int main(int argc, char **argv) {
         else { usage(); return strcmp(argv[i], "--help") != 0; }
     }
     char full[PATH_MAX];
+    if (!getcwd(g_orig_cwd, sizeof g_orig_cwd)) g_orig_cwd[0] = 0;
     if (!realpath(game, full)) { fprintf(stderr, "no game folder at %s\n", game); return 1; }
 
     {   /* faults report on their own stack */
@@ -227,6 +335,7 @@ int main(int argc, char **argv) {
     if (bad) { fprintf(stderr, "%d modules would not attach\n", bad); return 1; }
     if (hle_screen_open(I76_TITLE, fullscreen, i76_headless) != 0) return 1;
     hle_dd_primary_hook = on_primary;
+    hle_proc_hook = on_proc_msg;
     hle_set_pump_hook(i76_pump);
     if (watchdog) {
         pthread_t t;
