@@ -65,22 +65,96 @@ to the campaign. Addresses are the rebased module bases this repo lifts with
 
 Clicking TRAINING or NEW TRIP posts the `0xC022` shell message directly; the
 `sub_01016B50` screen init then reaches `sub_01035250` with an empty vehicle
-table (only `sub_01001A90` ever fills the table's head/tail copies, and it has
-no static caller in the shipped DLL — it is reached only by whatever registers
-the `0xC00F` load screen). `sub_01035250` dereferences the NULL lookup result
-at guest 0x00000000.
+table (count `[0x10581DC]` = 0), and `sub_010337B0(2, [0x10D1DAC])` returns
+NULL, so the caller dereferences it at guest 0x00000000.
 
-Next things to try:
+### sub_01016C80: the missing function (was unlifted)
 
-- find how the shipped flow posts `0xC00F` before `0xC022` (the menu screen
-  proc `sub_01025A50` posts `0xC022` with wParam `0xC00E` from its item
-  handler and unregisters itself); maybe the game is supposed to send a
-  command (`0xC004`) to the dialog object at `[0x10CC514]` first, or the
-  `vehscn.vcf`/`vehscn.vsf` pair is expected to exist and be created from
-  `vppt01.vcf` on a clean save;
-- `addon\vehscn.vcf` does not exist in our extraction; the write path is
-  around `sub_01035930` / `"Could not save a new van/repair file%d\n"`;
-- the shell archive is `I76.ZFS` (`ZFSF` header, 0x24-byte directory entries:
+The shipped `I76SHELL.DLL` has a screen proc at **0x01016C80** that the PE
+analysis could not see: it has no static caller and no data pointer anywhere
+in the image (the only reference is its own `push 0x10016C80` unregister call
+at 0x01016E9E). It is listed in `tools/gen/extra_seeds.json` and injected by
+`run_lift.py` (also in `work/analysis/shell/run_seeds.json` locally).
+
+What it does (tick cmd `0xC004` on its first line):
+
+1. builds a name-entry dialog (creates a control with `sub_01015680`, draws
+   via `sub_01038A70`, reads text with `sub_0101C7B0`),
+2. `sub_01017290` reads `I76DFLT.DEF` (player name defaults),
+3. loops on `sub_0101C7B0(&buf,...)` while `buf[0] == [0x10CCA6C]` (0) -- it
+   waits for a non-empty name in the edit field; the UI is not drawn to the
+   640x480 front buffer in this state, but **keyboard input still reaches it**
+   (`I76_AUTO` `key:a` etc.),
+4. on Enter: `sub_01017360`, copies the two names into `0x10C5AE0` /
+   `0x10C5B04`, `sub_01017050` (save player name -> `I76PLYR.DEF`),
+   `sub_010177E0`, `sub_01017300` (creates `I76DFLT.DEF` / `I76CODE.DEF` when
+   missing -- the files now exist in `game/`),
+5. **`call 0x01001A90`** (the only call to it in the whole DLL) -- the
+   "commit working vehicle table into the per-language block" routine,
+6. posts message `0xC010` or `0xC020` (wParam `0xC022`; chosen by
+   `[0x10D21BC]`) and unregisters itself (`sub_0101ECB0(0x1016C80)`).
+
+Run: `I76_CALL_C80=1` (host calls `sub_01016C80` with
+`{ [0x10CC53C], 0x10D2198, 0x10D2178, 0xC004 }` when `0xC022` arrives with an
+empty table) then type letters + Enter. Result: the dialog runs, player files
+are written (`I76PLYR.DEF` gets the typed name), then `sub_01001A90` crashes
+in `sub_01002DB0` at guest 0x0000000C: it looks for a record with type 2 in
+the *working* arrays (`0x104F860`/`0x104F87C`, count `[0x10CC4F8]` = 0) and
+finds nothing (`sub_01001A90` first calls `sub_01002130` = load block ->
+working arrays, and the block is empty too).
+
+So the state machine circularity is: `sub_01001A90` (save working arrays ->
+block) needs working arrays filled, which needs `sub_0102D650`/`sub_0102C850`
+(register vehicle), whose callers are `sub_01003E70` (0xC00F screen proc, only
+runs when `[0x10CC514]+0x10 == 1` and a widget is hovered), `sub_01007310`
+(reads globals `0x105209C..0x10520AC` + flag `0x10520B8`; they stay 0 unless
+something fills them) and the trio `sub_0100442C` / `sub_010044CD` /
+`sub_0100451B`. The 0xC00F chain (`0xC017` -> `sub_01018AE0` ->
+`sub_01018E90` posts `0xC00F` -> `sub_01003AC0` registers `sub_01003E70`) is
+the missing link.
+
+### Other things learned
+
+- Clicking LOAD BOOKMARK (285,350) works: the menu sets session=1 / screen=11
+  (`sub_01012FE0`) and shows the "Load Bookmark" slip (`NO GAMES AVAILABLE`).
+- Screen 1 (`sub_010145F0`) is the "Save Bookmark" screen (Joe's Fish Shack
+  order slip: DARLA / Table No 13 / 1 guest / 7/4 / `SCENE 1.` + ruled list).
+- `TRAINING` click goes `sub_01025A50` -> `sub_01016A20` -> `sub_01035250`
+  (same empty-table crash).
+- `I76PLYR.DEF` is 96 bytes: name fields at +2/+6 (`dara`), rest controls.
+  `I76DFLT.DEF` 20 bytes, `I76CODE.DEF` 54 bytes (written by the dialog).
+- Strings around 0x10431xx (`Carcnfg.cpp`): `vehA%s%d%s`, `%s\\%s`,
+  `vehscn.vcf` / `vehscn.vsf` / `reconfig.spc`,
+  `"All vehicle slots are used ! Overwriting previous vehicle"`,
+  `Interstate '76 Gold Edition`.
+- `sub_010337B0(key, list)` searches the per-language block for a record of
+  that slot number and then matches against the list; types 2/3/4 use lists
+  `[0x10D1DAC]` / `[0x10D1DC0]` / `[0x10D1DBC]`, all created (empty) by
+  `sub_01034F70`.
+- `sub_010147A0` (called from screen 1) opens the modal UI (`sub_0101C7B0`)
+  before its 16 `sub_01007310` calls; calling it directly blocks in the
+  dialog.
+
+### The 0xC00F screen is the BUILD AND REPAIR FORM (interactive!)
+
+Sending `0xC00F` (`send:0xC00F:0` in `I76_AUTO`) opens the shell's vehicle
+screen: the Joe's Fish Shack **BUILD AND REPAIR FORM** (VEHICLE: ___, PARTS
+Engine/Suspension/Brakes/Tire FR/FL/RR/RL, WEAPONS (Hand .45 CAL), SPECIAL 1-3
+EMPTY, DEFENSE armor/chassis 0.0, REPAIR ORDER, `FIELD SALVAGE` /
+`DONE` / `SAVE BOOKMARK` buttons at (240,459) / (400,459) / (560,459)).
+
+- `DONE` with an empty vehicle pops the modal "CAN'T GET VERY FAR WITHOUT AN
+  ENGINE" dialog (OK button at ~(320,265)).
+- Clicking the arrow tab at the right of a PARTS row (~(258,y)) calls
+  `sub_01003E70` -> `sub_0100A910` -> `sub_010094C0`, which crashes at guest
+  0x00000004 (edi=0) — the part picker's data is NULL.
+- The shell UI waits for clicks by polling `GetAsyncKeyState` / `GetCursorPos`
+  without pumping messages, so the host shims for those two imports now run
+  `i76_auto_tick()` first; otherwise a scripted `click` (which posts the
+  button-up 80 ms after the down) deadlocks the scripted-input queue. The
+  `GetAsyncKeyState` shim also reports bit 0 ("pressed since last call") as
+  Windows does.
+- The shell archive is `I76.ZFS` (`ZFSF` header, 0x24-byte directory entries:
   name[16] + u64 offset + u32 size + u32 stamp + u32 crc) indexed by
   `I76.ZIX` / `I76MAX.ZIX` / `I76MIN.ZIX` text indexes (`1 vppirna1.vcf`).
 
@@ -148,14 +222,18 @@ Notes on the vehicle data structures:
 
 ## Host notes
 
-- Debug hooks: `i76_dbg()` (host) is called from three injected lines in
-  `src/recomp/gen/recomp_shell_0100_0.c` / `_0102_0.c` (`proc1` = screen proc
-  `sub_01025A50`, `proc2`/`proc22` = `sub_01003E70`); re-lifting removes
-  them. `--` envs: `I76_MSGS` (message trace + post/send), `I76_DBG`
-  (screen proc / status / working-count transitions), `I76_SESSION` (the
-  0xC022 session shim), `I76_INIT_A90` (experimental early `sub_01001A90`
-  call), `I76_PRE_C00F` (experimental 0xC00F drive). `I76_AUTO` also has a
-  `send:MSG:W` op that calls SendMessage on the game window.
+- Debug hooks: `i76_dbg()` (host) is called from lines that `run_lift.py`'s
+  `PATCHES` emits (survive a re-lift; silent unless `I76_DBG=1`): proc1 =
+  parse callback `sub_01001800`, proc2 = `sub_0102D650` (add shell vehicle),
+  proc3 = `sub_01007310`, proc4 = `sub_01001A90`, proc5 = `sub_010147A0`,
+  proc6 = `sub_010145F0` (screen 1), proc7 = `sub_01003E70` (0xC00F screen
+  proc). Envs: `I76_MSGS` (message trace + `PostMessageA`/`SendMessageA`),
+  `I76_DBG` (screen proc / status / working-count transitions + fault-time
+  glue dump), `I76_SESSION` (0xC022 session shim: flag=1/screen=1),
+  `I76_CALL_C80` (call the unlifted dialog `sub_01016C80` on 0xC022),
+  `I76_PRE_VEH` (call `sub_010147A0`), `I76_INIT_A90`, `I76_PRE_C00F`,
+  `I76_MAKE_VEH`. `I76_AUTO` has a `send:MSG:W` op (SendMessage on the game
+  window) and `key:NAME`.
 
 - msvcrt `fopen` of a missing file logs `[msvcrt] fopen "x" (rb): not found`
   (unconditional).

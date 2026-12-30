@@ -1,0 +1,9 @@
+{
+  "_comment": "Function starts the PE analysis misses (no static caller, no data pointer). Merged into each module's catalog by run_lift.py.",
+  "shell": [
+    {
+      "address": "0x01016C80",
+      "why": "Shell 'vehicle scenario name' screen proc: tick (cmd 0xC004) builds the name edit dialog, calls sub_01001A90 to save the scenario, posts msg 0xC010/0xC020 (wParam 0xC022) and unregisters itself. Only reference to sub_01001A90 in I76SHELL.DLL is the call at 0x01016E44 inside it."
+    }
+  ]
+}

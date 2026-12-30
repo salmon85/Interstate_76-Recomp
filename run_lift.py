@@ -67,7 +67,23 @@ BIG_FUNCTION_LINES_DEFAULT = 10000
 HOT_FUNCTIONS = {}
 
 # Remaster patches: C emitted after one instruction, by module (va -> C).
-PATCHES = {}
+# These are the bring-up trace hooks (host i76_dbg(), silent unless
+# I76_DBG=1) so a re-lift keeps them: proc1 = VCF parse callback 0x01001800,
+# proc2 = add shell vehicle 0x0102D650, proc3 = 0x01007310, proc4 = 0x01001A90
+# (commit working vehicles -> block), proc5 = 0x010147A0, proc6 = 0x010145F0
+# (session screen 1), proc7 = C00F screen proc 0x01003E70.
+_DBG = '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(%d, MEM32(0x10581DC), MEM32(0x10CC4F8), 0); }'
+PATCHES = {
+    'shell': {
+        0x01001800: _DBG % 1,
+        0x0102D650: _DBG % 2,
+        0x01007310: _DBG % 3,
+        0x01001A90: _DBG % 4,
+        0x010147A0: _DBG % 5,
+        0x010145F0: _DBG % 6,
+        0x01003E70: _DBG % 7,
+    },
+}
 
 
 def apply_patches(body, patches):
@@ -125,6 +141,15 @@ class Module:
                 want |= {e['address'] for e in json.load(open(path))
                          if self.cs <= e['address'] < self.ce and e['address'] not in byaddr}
         want |= {va for va in self.exports.values() if self.cs <= va < self.ce and va not in byaddr}
+        # Hand-added seeds (tools/gen/extra_seeds.json): functions the PE
+        # analysis cannot see -- no static caller and no data pointer, only a
+        # UI callback or a computed reference (e.g. shell sub_01016C80).
+        extra = os.path.join(_HERE, 'tools', 'gen', 'extra_seeds.json')
+        if os.path.exists(extra):
+            for e in json.load(open(extra)).get(self.name, []):
+                a = int(e['address'], 0) if isinstance(e['address'], str) else e['address']
+                if self.cs <= a < self.ce:
+                    want.add(a)
         known = sorted(set(byaddr) | want)
         nxt = {a: (known[i + 1] if i + 1 < len(known) else self.ce) for i, a in enumerate(known)}
         for a in want:

@@ -98,6 +98,29 @@ static void msg_PostMessageA(void) {
     hle_post_message(h, m, w, l);
     RET(1, 4);
 }
+/* Game loops that spin on GetCursorPos / GetAsyncKeyState (the shell's modal
+ * dialogs wait like this) never reach a message pump, so the scripted-input
+ * queue would stall with a button-down still pending. Run the queue from
+ * here too. */
+void i76_auto_tick(void);
+static void u_GetCursorPos_tick(void) {
+    i76_auto_tick();
+    int x = 0, y = 0;
+    hle_input_position(&x, &y);
+    if (A32(0)) { MEM32(A32(0)) = (uint32_t)x; MEM32(A32(0) + 4) = (uint32_t)y; }
+    RET(1, 1);
+}
+static void u_GetAsyncKeyState_tick(void) {
+    i76_auto_tick();
+    uint32_t vk = A32(0) & 0xFF;
+    static uint8_t prev[256], hit[256];
+    int down = (hle_input_vk(vk) & 0x80) != 0;
+    if (down && !prev[vk]) hit[vk] = 1;      /* pressed since the last read */
+    prev[vk] = (uint8_t)down;
+    uint32_t r = (down ? 0x8000u : 0u) | (hit[vk] ? 1u : 0u);
+    hit[vk] = 0;
+    RET(r, 1);
+}
 static void msg_SendMessageA(void) {
     uint32_t h = A32(0), m = A32(1), w = A32(2), l = A32(3);
     if (getenv("I76_MSGS") || (i76_verbose && m >= 0xC000))
@@ -184,6 +207,7 @@ const win32hle_shim i76_shims[] = {
     { "SetDIBitsToDevice", g_SetDIBitsToDevice }, { "GetTextExtentExPointA", g_GetTextExtentExPointA },
     { "auxGetNumDevs", w_auxGetNumDevs }, { "auxGetDevCapsA", w_auxGetDevCapsA }, { "auxSetVolume", w_auxSetVolume },
     { "PostMessageA", msg_PostMessageA }, { "SendMessageA", msg_SendMessageA },
+    { "GetCursorPos", u_GetCursorPos_tick }, { "GetAsyncKeyState", u_GetAsyncKeyState_tick },
 
     /* anetdll */
     { "anetdll.dll#1", a_fail_4 }, { "dpCreate", a_fail_4 }, { "dpDestroy", a_ok_1 },

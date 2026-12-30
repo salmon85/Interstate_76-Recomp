@@ -90,13 +90,37 @@ static int dump_shot(const char *path) {
     return write_bmp(path, rgb, ow, oh);
 }
 void i76_dbg(int id, unsigned a, unsigned b, unsigned c) {
-    if (getenv("I76_DBG")) fprintf(stderr, "[dbg] proc%d args %08X %08X %08X\n", id, a, b, c);
+    static int counts[128];
+    if (!getenv("I76_DBG")) return;
+    if (id < 128 && counts[id]++ >= 200) return;
+    fprintf(stderr, "[dbg] proc%d args %08X %08X %08X\n", id, a, b, c);
 }
 static void on_proc_msg(uint32_t hwnd, uint32_t msg, uint32_t w, uint32_t l) {
     if (getenv("I76_MSGS") || (i76_verbose && msg >= 0xC000))
         fprintf(stderr, "[msg] hwnd=%X msg=%04X w=%08X l=%08X\n", hwnd, msg, w, l);
     if (msg >= 0xC000 && getenv("I76_MSGS"))
         fprintf(stderr, "[dbg] session flag=%u screen=%u\n", MEM32(0x10D21AC), MEM32(0x10D2194));
+    if (msg == 0xC022 && getenv("I76_MAKE_VEH")) {
+        fprintf(stderr, "[host] I76_MAKE_VEH: sub_01027C80 then sub_01007310\n");
+        hle_call_guest(0x01027C80u, 0, NULL);
+        fprintf(stderr, "[host] globals: %08X %08X %08X %08X %08X\n", MEM32(0x105209C), MEM32(0x10520A0),
+                MEM32(0x10520A4), MEM32(0x10520A8), MEM32(0x10520AC));
+        fprintf(stderr, "[host] flag 10520B8=%u\n", MEM32(0x10520B8));
+        hle_call_guest(0x01007310u, 0, NULL);
+        fprintf(stderr, "[host] after sub_01007310: work=%u\n", MEM32(0x10CC4F8));
+    }
+    if (msg == 0xC022 && !MEM32(0x10581DC) && getenv("I76_CALL_C80")) {
+        fprintf(stderr, "[host] invoking unlifted shell loader sub_01016C80 (tick)\n");
+        uint32_t a[4] = { MEM32(0x10CC53C), 0x10D2198, 0x10D2178, 0xC004 };
+        hle_call_guest(0x01016C80u, 4, a);
+        fprintf(stderr, "[host] after sub_01016C80: block=%u work=%u proc=%08X\n",
+                MEM32(0x10581DC), MEM32(0x10CC4F8), MEM32(0x10D219C));
+    }
+    if (msg == 0xC022 && !MEM32(0x10CC4F8) && getenv("I76_PRE_VEH")) {
+        fprintf(stderr, "[host] pre-filling shell vehicle table (sub_010147A0)\n");
+        hle_call_guest(0x010147A0u, 0, NULL);
+        fprintf(stderr, "[host] working vehicles now %u\n", MEM32(0x10CC4F8));
+    }
     if (msg == 0xC022 && !MEM32(0x10581DC) && getenv("I76_SESSION")) {
         fprintf(stderr, "[host] activating screen session 1 before C022\n");
         MEM32(0x10D21AC) = 1;
@@ -219,6 +243,13 @@ static void auto_run(void) {
         if (i76_verbose) fprintf(stderr, "[auto] %u ms: %d (%d,%d)\n", now, s->kind, s->a, s->b);
     }
 }
+void i76_auto_tick(void) {
+    static int busy;
+    if (busy) return;
+    busy = 1;
+    auto_run();
+    busy = 0;
+}
 static void i76_pump(void) {
     hle_screen_pump();
     static int did_a90;
@@ -229,7 +260,7 @@ static void i76_pump(void) {
         fprintf(stderr, "[host] after a90: block=%u workcount=%u\n", MEM32(0x10581DC), MEM32(0x10CC4F8));
     }
     if (!g_start_ms) g_start_ms = hle_ticks_ms();
-    auto_run();
+    i76_auto_tick();
     {   /* debug: the shell UI object's screen-state field (I76_DBG) */
         static uint32_t last_obj, last_st, last_proc;
         uint32_t o = MEM32(0x10CC514);
@@ -304,6 +335,11 @@ static void on_fault(int sig, siginfo_t *si, void *uc) {
         ucontext_t *u = (ucontext_t *)uc;
         fprintf(stderr, "[host] host RIP=%016llx RSP=%016llx\n",
                 (unsigned long long)u->uc_mcontext.gregs[REG_RIP], (unsigned long long)u->uc_mcontext.gregs[REG_RSP]);
+        if (getenv("I76_DBG")) {
+            uint32_t o = MEM32(0x10C5AD8), o2 = MEM32(0x10CC514);
+            fprintf(stderr, "[host] fault glue: 0x10C5AD8=%08X +38=%08X blk0count=%u work=%u uiobj=%08X st=%u\n",
+                    o, o ? MEM32(o + 0x38) : 0u, MEM32(0x10581DC), MEM32(0x10CC4F8), o2, o2 ? MEM32(o2 + 0x10) : 0u);
+        }
         void *bt[32];
         int n = backtrace(bt, 32);
         fprintf(stderr, "[host] backtrace:\n");
