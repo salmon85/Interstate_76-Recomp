@@ -350,10 +350,10 @@ static void on_fault(int sig, siginfo_t *si, void *uc) {
 }
 
 static void usage(void) {
-    printf("usage: i76 [--game DIR] [--run] [--headless] [--verbose] [--trace] [--watchdog S]\n"
-           "           [--fullscreen] [--mute]\n"
+    printf("usage: i76 [--game DIR] --run [--headless] [--verbose] [--trace] [--watchdog S]\n"
+           "           [--fullscreen] [--mute] [--frames N] [--shot FILE.bmp]\n"
            "  --game DIR    the game folder (default: game)\n"
-           "  --run         run the game (I76.EXE)\n"
+           "  --run         run the game (I76.EXE) -- without it the host only loads the modules\n"
            "  --headless    no window, no sound device\n"
            "  --verbose     each module and stub as it is bound\n");
 }
@@ -424,7 +424,11 @@ int main(int argc, char **argv) {
     if (i76_load(full) != 0) return 1;
     printf(I76_TITLE " recomp host: %u lifted functions, %d modules, %d imports not implemented yet%s\n",
            recomp_dispatch_count, g_i76_nmod, g_i76_stubs, g_i76_stubs && !i76_verbose ? " (--verbose lists them)" : "");
-    if (!run) return 0;
+    if (!run) {
+        printf("\nmodules loaded only -- nothing was run.\n");
+        printf("to start the game:  %s --game %s --run\n", argv[0], game);
+        return 0;
+    }
     fflush(stdout);
     if (chdir(full) != 0) { fprintf(stderr, "cannot enter %s\n", full); return 1; }
     int bad = i76_attach_dlls();
