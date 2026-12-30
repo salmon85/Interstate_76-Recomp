@@ -923,7 +923,7 @@ script finishes. The keyboard path to the car controls:
   `I76_AUTO` now uses the real PS/2 scan codes for `up/down/left/right` and
   adds keypad names `kp8/kp2/kp4/kp6/kp7/kp9/kp1/kp3/kp5/kp0/kpenter` plus
   `period`, `comma`, `pause`, `delete`, `insert`.
-- The opening `T03.MSN` script polls `isKeypress` (script command 0x52,
+- The opening `A01.MSN` script polls `isKeypress` (script command 0x52,
   handler 0x3E = `sub_0044DE40`). `44DE40` sets `MEM32(0x53681C)=1`, which
   makes `sub_0044D9E0` skip device polling/binding evaluation and
   `sub_0044DEC0` return early, so driving is intentionally locked during
@@ -933,3 +933,96 @@ script finishes. The keyboard path to the car controls:
   20 s (~30 s wall-clock at the headless ~25 fps). `0x53681C` then clears to
   0 and normal input processing runs; the mission clock `0x5A7E14` advances
   normally. Scripted key tests timed before that window see no effect.
+
+## Campaign mission loop works: T01 -> salvage -> BUILD AND REPAIR -> T02
+
+The main-menu TRIP -> NEW TRIP item (194,353) runs the C022 handler
+(`sub_01016B50`): it loads `vehscn.vcf` (12 vehicles), builds the request
+and exits with f20=2. The game takes case 2 and starts the first trip
+mission (`t01.msn`; 19 script threads, code base observed at 0x114C0010).
+Its opening camera runs for ~25 s, then the cockpit appears and driving
+input works as in TRAINING (10 script threads, A01 code base 0x10F44E30).
+The training script thread at 0x10F411E0 plays radio callbacks (`cbPrior`
+queues at 0x52457C) and waits on `isCBEmpty`; the queue drains over time,
+and the final training path reaches `successAll(2)` after the 320 s timer
+at 0x10F4A448.
+
+### Mission result plumbing (successAll/failAll -> shell)
+
+- `sub_00414A08` (in `sub_004149F0`, called from `sub_0040A320` every
+  mission frame) checks mission time `[0x5A7E14]` against the float
+  deadline `[0x5244E0]`; when reached it calls `sub_00402620([0x5244E4])`.
+- `sub_00402620` writes the game state `[0x4C2164]` (5 = mission loop,
+  1 = mission over/exit).
+- Script `successAll(delay)` (handler 0x0F at 0x4136D4) sets deadline =
+  now + delay and result `[0x5244E4] = 1`; `failAll(delay)` (handler 0x11
+  at 0x413700) uses result 0. `success(id)`/`fail(id)` (0x4136A8/0x4136BE)
+  set objective bits through `sub_0045E9E0`/`sub_0045EA90` (objective table
+  0x6093C8, bit array 0x609420).
+- Setting state 1 returns to the shell. After TRAINING this lands on the
+  main menu; after the T01 trip mission the shell restarts with its state
+  slot = 1 and opens the post-mission CAR / VAN INVENTORY + FIELD SALVAGE
+  screen (`sub_01018E90`, C017 arm `sub_01018AE0`). The missing
+  `user.rpr` repair record is handled gracefully (base inventory is used).
+
+### Post-mission salvage and next trip (640x480 shell screens)
+
+The post-mission screen `sub_01018E90` (Tad's Auto Salvage) shows:
+- top: CAR / VAN INVENTORY (`(C)` in car, `(V)` in van, `(R)` in repair)
+  with real vehicle data (PICARD PINANA, 26CI 6 CYL, 4-WHEEL DRUM,
+  13IN STOCK tires, 30CAL MG / FIRE-RITE RKT / OIL SLICK, hand .45 CAL,
+  STRUCTO BMPR, armor 600 / chassis 600, weight 3921 LBS);
+- bottom: FIELD SALVAGE lists; ACCEPT SALVAGE at (400,461) and SAVE
+  BOOKMARK at (558,461). With salvage items left, ACCEPT SALVAGE pops the
+  "LEAVE WITHOUT TAKING SALVAGE?" modal: YES at (397,258), NO at (451,258).
+- YES opens the BUILD AND REPAIR FORM (`sub_01003E70`) with the vehicle
+  filled in; FIELD SALVAGE (240,459), DONE (400,459), SAVE BOOKMARK
+  (558,459).
+- DONE with field salvage populated pops "GROOVE, ANYTHING STILL IN FIELD
+  SALVAGE GOTTA BE LEFT BEHIND. YOU OKAY WITH THAT?" (YES/NO); YES exits the
+  shell and starts the next trip mission (observed T02: canyon and US 385
+  road-sign intro, new script thread list/code base).
+
+Full working `I76_AUTO` recipe from the main menu to the next trip:
+
+    I76_AUTO="2500:move:218:310,3000:click:218:310,\
+      4200:move:194:353,4700:click:194:353,\
+      33000:poke:0x5244E4:1,33200:poke:0x5244E0:0,\
+      39000:move:400:461,39500:click:400:461,\
+      41500:move:397:258,42000:click:397:258,\
+      47000:move:400:459,47500:click:400:459,\
+      50000:move:397:258,50500:click:397:258"
+
+The pokes simulate the mission-complete result at 33 s (they set the same
+deadline/result that successAll sets; waiting out the 320 s tutorial timer
+is impractical in every test). After the DONE/YES at 50.5 s the next trip
+mission enters its 3D intro.
+
+### Mission script VM (for future mission bring-up)
+
+- `A01.MSN` file layout: command-name table at 0xc0f6 (95 names, stride
+  0x28), script code at 0xf096; runtime code base 0x10F44E30 and runtime
+  command table entry index 82 (`isKeypress`) at 0x10F2FFC8 (runtime
+  entries stride 0x54, handler id at +0x50). T01 code base is 0x114C0010;
+  T02 maps at a new heap base.
+- Contexts are 0x1400-aligned heap blocks linked from `[0x51F628]` via
+  +0x10B8; fields +0x10A0 condition flag, +0x10A4 code base, +0x10A8 pc,
+  +0x10AC vars base, +0x10B0 expression stack, +0x10B4 arg stack
+  (base+0x1000).
+- Instructions are 8-byte records `{type, arg}`: 1 PUSH imm, 2 push &var,
+  3 push var, 4 push &var to arg stack, 5 push var value to arg stack,
+  6 ALLOC n slots, 7 POP n slots, 8 JMP target*8, 9 branch-if-false
+  target*8, 10 YIELD target*8, 11 CALL, 12 RET, 13 CMD (command table
+  index), 14 FLAGNOT. Handler dispatch jump table is at 0x4144E4 (handler
+  0x0E=success, 0x0F=successAll, 0x10=fail, 0x11=failAll, 0x12=failAllObj,
+  0x13=cb, 0x14=cbPrior, 0x15=cbFromPrior, 0x1B=isEqual, 0x26=timeGreater,
+  0x28=isArrived, 0x3E=isKeypress, 0x4C=isCBEmpty, 0x53=setAvoid, ...).
+- Command handlers dereference the pointers pushed to the arg stack; a
+  constant is materialized with PUSH imm (landing in a stack temp slot
+  `&vN`) and passed as ARG `&vN`. `startTimer(&v)` stores
+  round(mission_time); `timeGreater(&v, delta)` checks now > *v + *delta.
+  `isArrived`/`isDead`/`goto` are entity/AI navigation commands, not
+  script branches.
+- `I76_CTX=1` dumps the active context chain every 60 flipped frames (pc,
+  code base, condition flag, v1..v4) plus mission time, state and callback
+  queue head.

@@ -483,6 +483,33 @@ static void i76_pump(void) {
             }
         }
     }
+    if (getenv("I76_CTX")) {
+        /* Dump the active mission-script thread list every 60 flipped frames.
+         * [0x51F628] is the list head; each script context links the next at
+         * +0x10B8 and holds code base +0x10A4, pc +0x10A8, vars +0x10AC,
+         * expression stack +0x10B0, arg stack +0x10B4, condition +0x10A0. */
+        static long last_f = -1000;
+        if ((g_frames % 60) == 0 && g_frames != last_f) {
+            last_f = g_frames;
+            float mt; uint32_t mtu = MEM32(0x5A7E14u); memcpy(&mt, &mtu, 4);
+            fprintf(stderr, "[ctx] f=%ld mt=%.2f state=%u cbhead=%08X\n",
+                    g_frames, mt, MEM32(0x4C2164u), MEM32(0x52457Cu));
+            uint32_t p = MEM32(0x51F628u);
+            for (int nc = 0; p >= 0x10000000u && p < 0x14000000u && nc < 24; nc++) {
+                uint32_t pc = MEM32(p + 0x10A8u), base = MEM32(p + 0x10A4u);
+                uint32_t varb = MEM32(p + 0x10ACu), next = MEM32(p + 0x10B8u);
+                if (base < 0x10000000u || base >= 0x14000000u || pc < base || pc >= base + 0x200000u) break;
+                fprintf(stderr, "[ctx]  #%d ctx@%X pc=%08X base=%08X flags=%u sp=%08X",
+                        nc, p, pc, base, MEM32(p + 0x10A0u), MEM32(p + 0x10B0u));
+                if (varb >= 0x10000000u && varb < 0x14000000u)
+                    fprintf(stderr, " v1=%d v2=%d v3=%d v4=%d", (int32_t)MEM32(varb + 4u),
+                            (int32_t)MEM32(varb + 8u), (int32_t)MEM32(varb + 12u), (int32_t)MEM32(varb + 16u));
+                fprintf(stderr, " next=%08X\n", next);
+                if (next == p) break;
+                p = next;
+            }
+        }
+    }
     const uint8_t *px; const uint32_t *pal; int w, h, pitch, bpp; unsigned seq;
     if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq)) return;
     if (seq != g_last_seq) {
