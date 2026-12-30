@@ -271,6 +271,28 @@ static void i76_pump(void) {
             uint32_t r = hle_call_guest(MEM32(svc + 0x14), 3, a);
             fprintf(stderr, "[host] I76_LOAD_VPP: svc+14=%08X ret=%08X blockcount=%u work=%u\n",
                     MEM32(svc + 0x14), r, MEM32(0x10581DC), MEM32(0x10CC4F8));
+            {
+                uint32_t at = MEM32(0x5DACC8), an = MEM32(0x5DACCC);
+                fprintf(stderr, "[host] archive table: base=%08X count=%u\n", at, an);
+                for (uint32_t i = 0; i < an && i < 6; i++) {
+                    char nm[17]; uint32_t a0 = at + i * 0x30u;
+                    for (int j = 0; j < 16; j++) nm[j] = (char)MEM8(a0 + (uint32_t)j);
+                    nm[16] = 0;
+                    fprintf(stderr, "  arc[%u] '%s'\n", i, nm);
+                }
+            }
+            {
+                uint32_t db = MEM32(0x58D91C), n = MEM32(0x58D928);
+                fprintf(stderr, "[host] pack database: base=%08X count=%u\n", db, n);
+                for (uint32_t i = 0; i < n && i < 8; i++) {
+                    char nm[17]; uint32_t a0 = db + i * 0x1Cu;
+                    for (int j = 0; j < 16; j++) nm[j] = (char)MEM8(a0 + (uint32_t)j);
+                    nm[16] = 0;
+                    for (int j = 0; j < 16; j++) if (nm[j] && nm[j] < 32) nm[j] = '.';
+                    fprintf(stderr, "  db[%u] key='%s' +10=%08X +14=%08X +18=%08X\n", i, nm,
+                            MEM32(a0 + 0x10), MEM32(a0 + 0x14), MEM32(a0 + 0x18));
+                }
+            }
             for (int i = 0; i < 6; i++) {
                 char nm[32]; uint32_t a0 = 0x10585A0u + (uint32_t)i * 0x1Eu;
                 for (int j = 0; j < 31; j++) { nm[j] = (char)MEM8(a0 + (uint32_t)j); if (!nm[j]) break; nm[j + 1] = 0; }

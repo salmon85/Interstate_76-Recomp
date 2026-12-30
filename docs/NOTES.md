@@ -113,8 +113,30 @@ something fills them) and the trio `sub_0100442C` / `sub_010044CD` /
 `sub_01018E90` posts `0xC00F` -> `sub_01003AC0` registers `sub_01003E70`) is
 the missing link.
 
-### The empty "vehicle scenario" block: where the data should come from
+### The "pack database" the VCF load needs (game side)
 
+`sub_0046FFC0(name)` = find record by name: 16-byte lowercase key -> bsearch in
+the pack database `[0x58D91C]` / count `[0x58D928]` with comparator
+`sub_00470CA0` (compares 16 bytes). The database is built by `sub_00470660`:
+it scans the game's "archive listing" `[0x5DACC8]` (entries 0x30 bytes, count
+`[0x5DACCC]`) for `*.pix` via `sub_004B2AC0` and registers the pack contents
+(`BWD2` = 0x500328 record tag) into the db.
+
+At runtime (host probe `I76_LOAD_VPP` prints both tables):
+`pack database: count=0`, `archive listing: count=86` with mission names
+(`m10.msn`, `a01.ter`, ... i.e. the `missions` entries of I76MAX.ZIX).
+`sub_00471250` is the game's "load index + build pack db" routine: it checks
+CD drives (`I76_CD`), calls `sub_004B23E0("i76.zix")` (the .ZIX parser that
+fills the listing table; `I76.ZIX` has 6116 entries in `i76.zfs`), then
+`sub_00470660`. It is called from `sub_00402B30` at 0x402FF7. gdb shows that
+inside `sub_00471250`, right after `sub_00470660` returns, the listing is
+already the 86-entry missions list and the db is empty (the .ZIX parser opens
+`i76.zix` fine - `[msvcrt] fopen "i76.zix" -> I76.ZIX`). So the listing seen
+by the pack-db scan is wrong (missions, not the root archive), which leaves
+the db empty and makes the vehicle load fail. That listing/`i76.zix` parse is
+the next thing to fix.
+
+### The empty "vehicle scenario" block: where the data should come from
 The per-language struct at `0x10581A0 + lang*0x8C4` (lang from `[[0x10C5AD8]+0x38]`)
 holds the shell's vehicle scenario: `+0x38` occupied flag, `+0x3C` entry count,
 `+0x40` entries (0x20 each: field0 = type), `+0x400` names (0x1E each),
