@@ -12,4 +12,5 @@
 - [x] Investigate f20=5: only the entry form's comm/multiplayer promotion path; single-player routes use f20=2/4
 - [x] Add `I76_CTX` script-context dump knob; remove temporary debug instrumentation
 - [x] Update `docs/NOTES.md`, `README.md`, `TODO.md`; stage and commit
-- [ ] Verify remaining trips to campaign end; implement MULTI MELEE/f20=5 session path
+- [x] Verify remaining trips to campaign end: T01..T17 loop, fix T12->T13 special "YOU ARE UNCONSCIOUS" transition, T16 CHOOSE YOUR VEHICLE screen, T17 ending credits
+- [ ] Implement MULTI MELEE / f20=5 network-session path

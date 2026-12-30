@@ -21,7 +21,7 @@ generated source either (the lifted C is written to the gitignored
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
 | Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), BUILD AND REPAIR FORM, and Save/Load Bookmark screens (save writes `savegame.dir` / `save*.cmp`; load restores the saved inventory/salvage state), with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
 | 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at 1024x768x8, and keyboard driving controls respond (num pad arrows throttle/steer, space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md` |
-| Campaign, missions | Working multi-trip loop — TRIP -> NEW TRIP plays T01; mission success returns to post-mission salvage (with the Save Bookmark reminder modal after later trips), opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02, T03, ...). Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Natural MELEE -> AUTO MELEE -> SCENARIO/INSTANT MELEE opens the entry form (f20=4); the f20=5 promotion is the multiplayer/comm path. Full campaign end-to-end (all trips) and multiplayer MELEE are not yet verified; see `docs/NOTES.md` |
+| Campaign, missions | Full 17-trip campaign works end-to-end — TRIP -> NEW TRIP plays T01; mission success returns to post-mission salvage (with the Save Bookmark reminder modal after later trips), opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02 ... T17). The special T12 -> T13 "YOU ARE UNCONSCIOUS" transition is fixed, the T16 CHOOSE YOUR VEHICLE screen starts T17, and finishing T17 rolls the ending credits. Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Natural MELEE -> AUTO MELEE -> SCENARIO/INSTANT MELEE opens the entry form (f20=4); the f20=5 promotion is the multiplayer/comm path, not yet verified; see `docs/NOTES.md` |
 
 Scripted headless input for testing:
 
@@ -35,7 +35,6 @@ I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:
 - During the first ~20-25 s of mission time (about 30 s wall-clock in
   headless runs at ~25 fps) the opening mission script polls `isKeypress` and
   locks driving input; scripted key presses sent in that window are ignored.
-- Full campaign completion through all trips is not yet verified.
 - MULTI MELEE / the entry form's f20=5 network-session start is not yet
   supported (single-player TRAINING, NEW TRIP and AUTO MELEE work via f20=2
   and f20=4).

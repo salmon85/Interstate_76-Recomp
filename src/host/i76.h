@@ -44,6 +44,8 @@ extern const win32hle_shim i76_mci_shims[];
 void i76_mci_init(const char *cue);
 /* temporary debug hook the lifted code can call (I76_DBG=1) */
 void i76_dbg(int id, unsigned a, unsigned b, unsigned c);
+/* T12->T13 wheel record sync patch call (run_lift.py PATCHES 0x010248BB) */
+void i76_sync_wheel_records(void);
 
 /* screen size etc. */
 extern const char *i76_shot;

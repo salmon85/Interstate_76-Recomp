@@ -1093,3 +1093,42 @@ advances T01 -> T02 -> T03 and beyond; three distinct mission worlds were
 verified from the runtime code bases and screenshots (T01 highway with
 Seagraves/Wellman/Brownfield/Lubbock sign, T02 canyon / US 385, T03
 dusk/night mountain road).
+
+## Campaign end-to-end and the T12 -> T13 "YOU ARE UNCONSCIOUS" transition
+
+After T12 the shell enters the special C015 screen `sub_01023FC0` (proc
+`sub_010246E0`; NEXT MISSION at (239,281), SAVE BOOKMARK at (377,281)).
+Its init reparses the part catalog through the game service method0
+(`sub_004B4C10`).  The catalog scan produces 19 wheel records named
+"13in Stock", one per WDF variant; the canonical record at `0x10C65D0`
+(index 10) defaults to `wbtck_1a.wdf`, while the class table at
+`0x10581B4 + cls*0x8C4` keeps the selected wheel WDF (`wauto_1a.wdf`) at
+`+0x826` (and the rear/spare fields at +0x833/+0x840).  Normal salvage and
+config screens call `sub_010197C0`, which syncs each wheel part record's
+`+0x3B` filename from the class-table field (`strncpy` of 7 chars, or 13
+for `wm113_1*` records).  The C015 "unconscious" init skips that sync and
+`sub_010246E0` at `0x010248BB` serialises the working part lists into
+`addon\vehscn.vcf`; `sub_01035250`'s wheel filter compares record `+0x3B`
+(`wbtck_1a.wdf`) with class-table `+0x826`/`+0x840` (`wauto_1a.wdf`),
+matches nothing, and writes `null` for every wheel WDF.  T13's player
+record `vppirna1` has entity flag 0x10, so `sub_004AD6F0` loads
+`vehscn.vcf`; with no wheel pointers `sub_00467470` faults reading
+`[ecx+0x70]` (guest 0x70).
+
+Fix: `run_lift.py` PATCHES emits a call to host `i76_sync_wheel_records()`
+at `0x010248BB`.  The helper repeats only the wheel-record filename sync
+over the `[0x10CC500]` part-instance list (not `sub_010197C0`'s list
+insertion, which would duplicate entries).
+
+With that, the campaign runs T01 through T17 end-to-end: T12 advances to
+T13, T13-T16 complete through salvage/BRF, and after T16 the CHOOSE YOUR
+VEHICLE screen (`sub_01023B60`, proc `sub_01023C20`) offers three vehicle
+hit boxes plus the small top-left helicopter box (ids 0..3 ->
+`vcgcourf.vcf`, `vgoonf.vcf`, `vstankf.vcf`, `vhelif.vcf`; left car
+8..198,195..294, truck 191..386,195..305, tank 304..590,160..282,
+helicopter 23..57,60..79).  Clicking the left car at (100,240) starts
+mission T17 (4C2160=17); completing T17 rolls the ending credits
+("PRODUCTION TEAM / DIRECTED BY SEAN VESCE") with proc=0 in 640x480x8.
+Temporary harness, debug hooks and generated test artifacts were removed
+after verification.
+

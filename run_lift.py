@@ -107,6 +107,7 @@ PATCHES = {
         0x0044DB85: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(74, eax, ecx, edx); }',
     },
     'shell': {
+        0x010248BB: '{ extern void i76_sync_wheel_records(void); i76_sync_wheel_records(); }',
         0x01001800: _DBG % 1,
         0x0102D650: _DBG % 2,
         0x01007310: _DBG % 3,

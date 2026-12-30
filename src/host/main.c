@@ -92,6 +92,34 @@ static int dump_shot(const char *path) {
     frame_rgb(px, w, h, pitch, bpp, pal, rgb, ow, oh);
     return write_bmp(path, rgb, ow, oh);
 }
+/* T12->T13 special transition: synchronise the shared wheel part record's WDF
+ * filename from the class table selection.  The normal salvage/config screen
+ * does this inside sub_010197C0; the C015 "unconscious" screen serialises
+ * vehscn.vcf from the working parts list without that step, leaving the record
+ * on the catalog scan default ("wbtck_1a.wdf") instead of the car's selected
+ * wheel ("wauto_1a.wdf"), so the wheel filter yields no entries and T13 loads
+ * null wheel files. */
+void i76_sync_wheel_records(void) {
+    uint32_t head = MEM32(0x10CC500u);
+    if (!head) return;
+    uint32_t c = MEM32(0x10C5AD8u);
+    uint32_t cls = c ? MEM32(c + 0x38u) : 0;
+    uint32_t src = 0x010589DAu + cls * 0x8C4u;
+    uint32_t cur = head;
+    for (int guard = 0; guard < 512; guard++) {
+        uint32_t rec = MEM32(cur);
+        if (rec >= 0x00400000u && rec < 0x01400000u) {
+            const char *nm = (const char *)ADDR(rec);
+            if (strncmp(nm, "EMPTY", 6) != 0 && MEM32(rec + 0x1Eu) == 5u) {
+                char *wf = (char *)ADDR(rec + 0x3Bu);
+                size_t n = (strncmp(wf, "wm113_1", 7) == 0) ? 13u : 7u;
+                strncpy(wf, (const char *)ADDR(src), n);
+            }
+        }
+        cur = MEM32(cur + 4u);
+        if (!cur || cur == head) break;
+    }
+}
 void i76_dbg(int id, unsigned a, unsigned b, unsigned c) {
     static int counts[128];
     if (!getenv("I76_DBG")) return;
