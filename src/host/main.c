@@ -359,12 +359,14 @@ static void i76_pump(void) {
         }
     }
 }
+static pthread_t g_main_thread;
 static void *watchdog_thread(void *arg) {
     int s = (int)(intptr_t)arg;
     sleep((unsigned)s);
     if (i76_shot) dump_shot(i76_shot);
     fprintf(stderr, "[watchdog] %d s: in sub_%08X, last import %s, %ld frames\n", s, g_cur_func,
             g_cur_import ? g_cur_import : "(none)", g_frames);
+    if (g_main_thread) { pthread_kill(g_main_thread, SIGUSR1); usleep(300000); }
     hle_exit(4);
     return NULL;
 }
@@ -461,8 +463,8 @@ int main(int argc, char **argv) {
         memset(&sa, 0, sizeof sa);
         sa.sa_sigaction = on_fault;
         sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-        int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL };
-        for (int i = 0; i < 4; i++) sigaction(sigs[i], &sa, NULL);
+        int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGUSR1 };
+        for (int i = 0; i < 5; i++) sigaction(sigs[i], &sa, NULL);
     }
     if (i76_headless) setenv("SDL_AUDIODRIVER", "dummy", 1);
     if (mute) hle_dsound_set_master(0.0f);
@@ -510,6 +512,7 @@ int main(int argc, char **argv) {
     hle_set_pump_hook(i76_pump);
     if (watchdog) {
         pthread_t t;
+        g_main_thread = pthread_self();
         pthread_create(&t, NULL, watchdog_thread, (void *)(intptr_t)watchdog);
         pthread_detach(t);
     }
