@@ -358,6 +358,8 @@ static void usage(void) {
            "  --verbose     each module and stub as it is bound\n");
 }
 
+static int i76_cursor_visible(void) { return hle_cursor_shown(); }
+
 int main(int argc, char **argv) {
     const char *game = "game";
     int run = 0, fullscreen = 0, watchdog = 0, mute = 0;
@@ -434,6 +436,10 @@ int main(int argc, char **argv) {
     int bad = i76_attach_dlls();
     if (bad) { fprintf(stderr, "%d modules would not attach\n", bad); return 1; }
     if (hle_screen_open(I76_TITLE, fullscreen, i76_headless) != 0) return 1;
+    /* The shell uses the Windows cursor (LoadCursorA/SetCursor/ShowCursor), it
+     * does not draw one into the framebuffer: show the host's cursor while the
+     * game's ShowCursor count says visible. */
+    hle_screen_cursor_hook = i76_cursor_visible;
     hle_dd_primary_hook = on_primary;
     hle_proc_hook = on_proc_msg;
     hle_set_pump_hook(i76_pump);
