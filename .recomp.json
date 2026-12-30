@@ -1,0 +1,26 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Interstate '76",
+  "wikidata": "Q1431368",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "original": {
+    "sha1": "c8414be0c9d8437c7a96114876e28c568299115c",
+    "crc32": "7cad5e57",
+    "size": 1050624,
+    "files": [
+      { "name": "I76SHELL.DLL", "sha1": "7ce4c0265a3e142d8738aab9b783b3d3dd9fdf07", "crc32": "704693f2", "size": 352256 },
+      { "name": "STRLKUP.DLL", "sha1": "02b5774f36c01f42e5131d2de728e41bd284531d", "crc32": "93c88364", "size": 55808 },
+      { "name": "ZDX5DRAW.DLL", "sha1": "82c6f6d837be7e1408a4fb0eb70581dca7660623", "crc32": "41ad006d", "size": 84992 }
+    ]
+  },
+  "project": "Interstate '76 — Static Recompilation",
+  "status": "playable",
+  "targets": ["Linux"],
+  "toolchain": "pcrecomp",
+  "approach": "Static recompilation to native C on pcrecomp/win32hle",
+  "maintainers": [
+    { "name": "salmon85", "link": "https://github.com/salmon85/Interstate_76-Recomp" }
+  ],
+  "notes": "Uses the 1998 Nitro Pack I76.EXE build with data from CD1/CD2 and the Nitro UPGRADE folder; no game files are included. Shell screens, save/load bookmarks and the full 17-trip single-player campaign work end-to-end (T01-T17, including the T12->T13 special transition, T16 CHOOSE YOUR VEHICLE screen and T17 ending credits). TRAINING, NEW TRIP and AUTO MELEE (f20=2/4) work; see docs/NOTES.md for scripted I76_AUTO recipes. Known issues: the opening mission script briefly locks driving input, and MULTI MELEE/f20=5 network-session start is not implemented."
+}

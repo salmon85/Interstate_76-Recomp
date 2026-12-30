@@ -13,4 +13,5 @@
 - [x] Add `I76_CTX` script-context dump knob; remove temporary debug instrumentation
 - [x] Update `docs/NOTES.md`, `README.md`, `TODO.md`; stage and commit
 - [x] Verify remaining trips to campaign end: T01..T17 loop, fix T12->T13 special "YOU ARE UNCONSCIOUS" transition, T16 CHOOSE YOUR VEHICLE screen, T17 ending credits
+- [x] Add `.recomp.json` project metadata and push repository
 - [ ] Implement MULTI MELEE / f20=5 network-session path
