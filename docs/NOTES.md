@@ -113,6 +113,30 @@ something fills them) and the trio `sub_0100442C` / `sub_010044CD` /
 `sub_01018E90` posts `0xC00F` -> `sub_01003AC0` registers `sub_01003E70`) is
 the missing link.
 
+### The empty "vehicle scenario" block: where the data should come from
+
+The per-language struct at `0x10581A0 + lang*0x8C4` (lang from `[[0x10C5AD8]+0x38]`)
+holds the shell's vehicle scenario: `+0x38` occupied flag, `+0x3C` entry count,
+`+0x40` entries (0x20 each: field0 = type), `+0x400` names (0x1E each),
+`+0x784..` extra int arrays. `sub_01002130` copies it into the working arrays
+(`0x104F860`, count `0x10CC4F8`). **Only reads of `+0x3C` exist anywhere in the
+DLL, so on our run the count stays 0** and `sub_010337B0` always returns NULL.
+
+The intended filler is `sub_01001A90` (called from the name dialog
+`sub_01016C80`): `services+0` then `services+0x14(0x10581A0, "vppirna1.vcf", 0)`
+(that is game `sub_004B58A0`), then `sub_01002130`. Host experiment
+`I76_LOAD_VPP=<ms>` calls that same service from `i76_pump` and prints the
+block: **the service returns 0 and nothing is parsed** (no file is opened at
+all). `sub_004B58A0` starts with `sub_004AD8C0(0x10581A0, &buf)` ->
+`sub_004B41E0`; if it returns 0 the whole load is abandoned (path at
+0x4B58CE). So the game-side VCF load refuses because the shell struct handed
+to it is empty — the remaining unknown is the fields `sub_004B41E0` wants.
+
+`services+0x14` (game 0x004B58A0) reads the VCF into a shell struct through
+`sub_00409726` (StrLookup) + `sub_0042D5D0`; its callers inside the game are
+the message handlers, so the real init is: game -> shell 0xC01E
+(`sub_01002750`, per-language `vehscn.vcf`) or the name dialog.
+
 ### Other things learned
 
 - Clicking LOAD BOOKMARK (285,350) works: the menu sets session=1 / screen=11

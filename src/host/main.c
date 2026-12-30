@@ -260,6 +260,27 @@ static void i76_pump(void) {
         fprintf(stderr, "[host] after a90: block=%u workcount=%u\n", MEM32(0x10581DC), MEM32(0x10CC4F8));
     }
     if (!g_start_ms) g_start_ms = hle_ticks_ms();
+    {   /* experiment: load the shell's base vehicle .vcf through the game service
+         * the same way sub_01001A90 does (I76_LOAD_VPP=ms) */
+        static int did_vpp;
+        const char *lv = getenv("I76_LOAD_VPP");
+        if (!did_vpp && lv && MEM32(0x1058198) && hle_ticks_ms() - g_start_ms > (uint32_t)atoi(lv)) {
+            did_vpp = 1;
+            uint32_t svc = MEM32(0x1058198);
+            uint32_t a[3] = { 0x10581A0u, 0x1043124u, 0u };
+            uint32_t r = hle_call_guest(MEM32(svc + 0x14), 3, a);
+            fprintf(stderr, "[host] I76_LOAD_VPP: svc+14=%08X ret=%08X blockcount=%u work=%u\n",
+                    MEM32(svc + 0x14), r, MEM32(0x10581DC), MEM32(0x10CC4F8));
+            for (int i = 0; i < 6; i++) {
+                char nm[32]; uint32_t a0 = 0x10585A0u + (uint32_t)i * 0x1Eu;
+                for (int j = 0; j < 31; j++) { nm[j] = (char)MEM8(a0 + (uint32_t)j); if (!nm[j]) break; nm[j + 1] = 0; }
+                fprintf(stderr, "  entry[%d] key=%08X slot=%08X name='%s'\n", i,
+                        MEM32(0x10581E0u + (uint32_t)i * 0x20u), MEM32(0x104F87Cu + (uint32_t)i * 0x20u), nm);
+            }
+            hle_call_guest(0x01002130u, 0, NULL);
+            fprintf(stderr, "[host] after 2130: blockcount=%u work=%u\n", MEM32(0x10581DC), MEM32(0x10CC4F8));
+        }
+    }
     i76_auto_tick();
     {   /* debug: the shell UI object's screen-state field (I76_DBG) */
         static uint32_t last_obj, last_st, last_proc;
