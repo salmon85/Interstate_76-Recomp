@@ -401,8 +401,14 @@ static void m_fscanf(void) {
 /* ---- conversions ---------------------------------------------------------- */
 static void m_atoi(void) { CRET(atoi(G(A32(0)))); }
 static void m_atol(void) { CRET((uint32_t)atol(G(A32(0)))); }
-static void m_rand(void) { CRET((uint32_t)rand()); }
-static void m_srand(void){ srand(A32(0)); CRETV(); }
+/* MSVCRT rand(): 15-bit results (RAND_MAX 0x7FFF) from the LCG below. Games
+ * scale rand() by 1/32767, so the libc (31-bit) sequence breaks their ranges. */
+static uint32_t g_rand_state = 1;
+static void m_rand(void) {
+    g_rand_state = g_rand_state * 214013u + 2531011u;
+    CRET((g_rand_state >> 16) & 0x7FFFu);
+}
+static void m_srand(void){ g_rand_state = A32(0); CRETV(); }
 static int32_t qs_cmpv(uint32_t base, uint32_t sz, uint32_t cmp, uint32_t i, uint32_t j) {
     uint32_t a[2]; a[0] = base + i * sz; a[1] = base + j * sz;
     return (int32_t)hle_call_guest(cmp, 2, a);

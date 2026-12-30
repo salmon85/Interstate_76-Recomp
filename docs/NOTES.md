@@ -149,6 +149,17 @@ lookup because the entry *names* are empty, so the name match against the list
 never succeeds. Next: find who fills the block name slots (the VCF record's
 name strings as `sub_0102C850` receives them from `sub_0102D650`).
 
+**rand()**: `m_rand` returned the libc 31-bit `rand()`. The game scales `rand()` by
+1/32767 (`fmul 3.05185e-5 * 5.0`) to pick one of 5 sound-name table entries; with
+libc values the index overflowed and `sub_004A45C0` computed a garbage string
+pointer (`sub_00448940` strncpy fault). Now `m_rand`/`m_srand` implement the
+MSVCRT LCG (state = state*214013+2531011, result = (state>>16)&0x7FFF). With the
+fix the TRAINING click no longer faults: the shell closes its screen, the game
+opens `giddi\mouse.std` / `giddi\keyboard.std` (not found -> fine), then the
+picture stays black and the main loop sits in `sub_00447D20` (a free-list /
+allocator walker over 0x531B40..0x531CF4, last import HeapSize) - ~169 frames
+then no progress. That allocator loop is the next thing to look at.
+
 ### The "pack database" the VCF load needs (game side)
 
 `sub_0046FFC0(name)` = find record by name: 16-byte lowercase key -> bsearch in
