@@ -1,0 +1,192 @@
+/*
+ * shims.c - Win32 answers the game's modules need that win32hle hasn't got,
+ * or answers differently. Registered before win32hle's, so these win.
+ *
+ *  - LoadLibraryA/GetProcAddress/FreeLibrary: the lifted game modules
+ *    (I76SHELL.DLL, ZDX5DRAW.DLL) and their exports; everything else goes on
+ *    to win32hle.
+ *  - anetdll.dll (Activision's network wrapper over DirectPlay): no
+ *    transports; single player is all this build answers.
+ *  - smackw32.dll (RAD Smacker video): SmackOpen fails, so the movies are
+ *    skipped (a later pass decodes them with ffmpeg).
+ *  - the WINMM aux device: none.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "win32hle.h"
+#include "i76.h"
+
+static recomp_func_t hle_own(const win32hle_shim *t, const char *name) {
+    for (; t->name; t++) if (!strcmp(t->name, name)) return t->fn;
+    hle_fatal("win32hle has no %s", name);
+    return NULL;
+}
+
+/* ---- modules -------------------------------------------------------------- */
+static void k_LoadLibraryA(void) {
+    const char *name = A32(0) ? ASTR(0) : NULL;
+    i76_module *m = name ? i76_module_named(name) : NULL;
+    if (m) {
+        uint32_t base = i76_load_library(name);
+        if (base) RET(base, 1);
+    }
+    hle_own(win32hle_module, "LoadLibraryA")();
+}
+static void k_GetProcAddress(void) {
+    i76_module *m = i76_module_at(A32(0));
+    if (m) {
+        uint32_t n = A32(1);
+        uint32_t va = n < 0x10000u ? i76_export_of(m, NULL, n) : i76_export_of(m, ASTR(1), 0);
+        if (!va) hle_set_last_error(127);
+        RET(va, 2);
+    }
+    hle_own(win32hle_module, "GetProcAddress")();
+}
+static void k_FreeLibrary(void) {
+    if (i76_free_library(A32(0))) RET(1, 1);
+    hle_own(win32hle_module, "FreeLibrary")();
+}
+static void k_DisableThreadLibraryCalls(void) { RET(1, 1); }
+
+/* ---- WINMM aux ------------------------------------------------------------ */
+#define MMSYSERR_NODRIVER 6u
+static void w_auxGetNumDevs(void)      { RET(0, 0); }
+static void w_auxGetDevCapsA(void)     { RET(MMSYSERR_NODRIVER, 3); }
+static void w_auxSetVolume(void)       { RET(MMSYSERR_NODRIVER, 2); }
+
+/* ---- anetdll.dll (DirectPlay 3): there are no transports ------------------ */
+#define DPERR_UNAVAILABLE 0x887700BBu
+#define DPERR_NOTCONNECTED 0x887700A2u
+static void a_fail_0(void)  { RET(DPERR_UNAVAILABLE, 0); }
+static void a_fail_1(void)  { RET(DPERR_UNAVAILABLE, 1); }
+static void a_fail_2(void)  { RET(DPERR_UNAVAILABLE, 2); }
+static void a_fail_3(void)  { RET(DPERR_UNAVAILABLE, 3); }
+static void a_fail_4(void)  { RET(DPERR_UNAVAILABLE, 4); }
+static void a_fail_5(void)  { RET(DPERR_UNAVAILABLE, 5); }
+static void a_fail_6(void)  { RET(DPERR_UNAVAILABLE, 6); }
+static void a_fail_7(void)  { RET(DPERR_UNAVAILABLE, 7); }
+static void a_fail_8(void)  { RET(DPERR_UNAVAILABLE, 8); }
+static void a_ok_0(void)    { RET(0, 0); }
+static void a_ok_1(void)    { RET(0, 1); }
+static void a_ok_2(void)    { RET(0, 2); }
+
+/* ---- smackw32.dll: SmackOpen fails, so the videos are skipped ------------- */
+static void s_SmackOpen(void)  { RET(0, 3); }   /* (name, flags, extra) -> NULL */
+static void s_SmackClose(void) { RETV(1); }
+static void s_void1(void)      { RETV(1); }
+static void s_void2(void)      { RETV(2); }
+static void s_void3(void)      { RETV(3); }
+static void s_ret0_16(void)    { RET(0, 16); }
+static void s_ret0_8(void)     { RET(0, 8); }
+static void s_ret0_4(void)     { RET(0, 4); }
+static void s_ret0_12(void)    { RET(0, 12); }
+static void s_ret0_5(void)     { RET(0, 5); }
+static void s_ret0_7(void)     { RET(0, 7); }
+static void s_void4x(void)     { RETV(4); }
+static void s_void0(void)      { RETV(0); }
+
+/* ---- misc win32 win32hle hasn't got --------------------------------------- */
+static void k_HeapCompact(void) { RET(0, 2); }
+static void u_GetKeyboardType(void) {
+    uint32_t t = A32(0);
+    RET(t == 0 ? 4u : t == 1 ? 0u : 12u, 1);   /* enhanced 101/102-key, 12 function keys */
+}
+static void u_LoadCursorFromFileA(void) { RET(0x0000C001u, 1); }   /* a plain handle */
+static void g_GdiFlush(void) { RET(1, 0); }
+static void g_SetMapperFlags(void) { RET(0, 2); }
+/* SetDIBitsToDevice(hdc, x, y, dx, dy, srcX, srcY, start, lines, bits, bmi, usage):
+ * one-to-one StretchDIBits. */
+static void g_SetDIBitsToDevice(void) {
+    uint32_t args[13];
+    args[0] = A32(0); args[1] = A32(1); args[2] = A32(2); args[3] = A32(3); args[4] = A32(4);
+    args[5] = A32(5); args[6] = A32(6) + (int32_t)A32(7);
+    args[7] = A32(3); args[8] = A32(8); args[9] = A32(9); args[10] = A32(10);
+    args[11] = A32(11); args[12] = 0x00CC0020u;      /* SRCCOPY */
+    uint32_t r = hle_call_guest(hle_resolve("StretchDIBits"), 13, args);
+    RET(r, 12);
+}
+/* GetTextExtentExPointA(hdc, str, count, maxExtent, lpnFit, lpDx, lpsize) */
+static void g_GetTextExtentExPointA(void) {
+    uint32_t hdc = A32(0), str = A32(1), count = A32(2), maxext = A32(3);
+    uint32_t pfit = A32(4), pdx = A32(5), psize = A32(6);
+    int fit = 0;
+    int32_t total = 0;
+    uint32_t mark = hle_scratch_mark(), sz = hle_scratch(8);
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t args[4] = { hdc, str, i + 1, sz };
+        hle_call_guest(hle_resolve("GetTextExtentPoint32A"), 4, args);
+        total = (int32_t)MEM32(sz);
+        if (pdx) MEM32(pdx + 4 * i) = (uint32_t)total;
+        if (maxext && (uint32_t)total > maxext) break;
+        fit = (int)i + 1;
+    }
+    if (pfit) MEM32(pfit) = (uint32_t)fit;
+    if (psize) { MEM32(psize) = (uint32_t)total; MEM32(psize + 4) = 16; }
+    hle_scratch_release(mark);
+    RET(1, 7);
+}
+
+/* ---- virtual CD-ROM drives: D: I76_CD2, E: I76_CD1 ----------------------- */
+extern const win32hle_shim win32hle_kernel32_ext[];
+extern const win32hle_shim win32hle_kernel32_crt[];
+static int cd_label(char letter, const char **label) {
+    if (letter == 'D' || letter == 'd') { *label = "I76_CD2"; return 1; }
+    if (letter == 'E' || letter == 'e') { *label = "I76_CD1"; return 1; }
+    return 0;
+}
+static void k_GetLogicalDrives(void) { if (getenv("I76_DEBUG_CD")) fprintf(stderr, "[cd] GetLogicalDrives\n"); RET(0x4u | 0x8u | 0x10u | (1u << 25), 0); }
+static void k_GetDriveTypeA(void) {
+    const char *r = ASTR(0), *label;
+    if (getenv("I76_DEBUG_CD")) fprintf(stderr, "[cd] GetDriveTypeA(%s)\n", r ? r : "(null)");
+    if (r && r[0] && r[1] == ':' && cd_label(r[0], &label)) RET(5u, 1);   /* DRIVE_CDROM */
+    hle_own(win32hle_kernel32_ext, "GetDriveTypeA")();
+}
+static void k_GetVolumeInformationA(void) {
+    const char *r = ASTR(0), *label;
+    if (getenv("I76_DEBUG_CD")) fprintf(stderr, "[cd] GetVolumeInformationA(%s)\n", r ? r : "(null)");
+    if (r && r[0] && r[1] == ':' && cd_label(r[0], &label)) {
+        char *name = ASTR(1), *fs = ASTR(6);
+        if (name && A32(2)) snprintf(name, A32(2), "%s", label);
+        if (A32(3)) MEM32(A32(3)) = 0x1234ABCDu;
+        if (A32(4)) MEM32(A32(4)) = 255;
+        if (A32(5)) MEM32(A32(5)) = 0u;
+        if (fs && A32(7)) snprintf(fs, A32(7), "CDFS");
+        RET(1, 8);
+    }
+    hle_own(win32hle_kernel32_ext, "GetVolumeInformationA")();
+}
+
+const win32hle_shim i76_shims[] = {
+    { "LoadLibraryA", k_LoadLibraryA }, { "GetProcAddress", k_GetProcAddress }, { "FreeLibrary", k_FreeLibrary },
+    { "DisableThreadLibraryCalls", k_DisableThreadLibraryCalls },
+    { "GetLogicalDrives", k_GetLogicalDrives }, { "GetDriveTypeA", k_GetDriveTypeA },
+    { "GetVolumeInformationA", k_GetVolumeInformationA },
+    { "HeapCompact", k_HeapCompact }, { "GetKeyboardType", u_GetKeyboardType },
+    { "LoadCursorFromFileA", u_LoadCursorFromFileA },
+    { "GdiFlush", g_GdiFlush }, { "SetMapperFlags", g_SetMapperFlags },
+    { "SetDIBitsToDevice", g_SetDIBitsToDevice }, { "GetTextExtentExPointA", g_GetTextExtentExPointA },
+    { "auxGetNumDevs", w_auxGetNumDevs }, { "auxGetDevCapsA", w_auxGetDevCapsA }, { "auxSetVolume", w_auxSetVolume },
+
+    /* anetdll */
+    { "anetdll.dll#1", a_fail_4 }, { "dpCreate", a_fail_4 }, { "dpDestroy", a_ok_1 },
+    { "dpEnumTransports", a_fail_4 }, { "dpEnumSessions", a_fail_4 }, { "dpGetSessionDesc", a_fail_3 },
+    { "dpOpen", a_fail_4 }, { "dpClose", a_ok_1 }, { "dpCreatePlayer", a_fail_4 }, { "dpDestroyPlayer", a_ok_2 },
+    { "dpSetGameServer", a_fail_3 }, { "dpSetPlayerData", a_fail_5 }, { "dpGetPlayerData", a_fail_5 },
+    { "dpSend", a_fail_5 }, { "dpReceive", a_fail_4 }, { "dpEnumPlayers", a_fail_4 }, { "dpEnumGroups", a_fail_4 },
+    { "dpEnumGroupPlayers", a_fail_4 }, { "dpCreateGroup", a_fail_4 }, { "dpAddPlayerToGroup", a_fail_3 },
+    { "dpFreeze", a_fail_2 }, { "dpGetPlayerName", a_fail_3 }, { "dp_enableDebugPrint", a_ok_1 },
+
+    /* smackw32 */
+    { "smackw32.dll#2", s_ret0_12 },  { "smackw32.dll#3", s_void2 },     /* SmackBufferOpen / Blit */
+    { "smackw32.dll#5", s_ret0_4 },   { "smackw32.dll#6", s_void2 },     /* BufferNewPalette / Clear */
+    { "smackw32.dll#7", s_void1 },    { "smackw32.dll#14", s_SmackOpen },/* SmackOpen */
+    { "smackw32.dll#17", s_void2 },   { "smackw32.dll#18", s_SmackClose },
+    { "smackw32.dll#19", s_void1 },   { "smackw32.dll#21", s_void1 },    /* DoFrame / NextFrame */
+    { "smackw32.dll#23", s_ret0_8 },  { "smackw32.dll#25", s_void4x },   /* Summary / ColorRemap */
+    { "smackw32.dll#28", s_ret0_8 },  { "smackw32.dll#32", s_void4x },   /* ToBufferRect / VolumePan */
+    { "smackw32.dll#38", s_void0 },                                      /* SmackSoundUseWin */
+
+    { NULL, NULL }
+};

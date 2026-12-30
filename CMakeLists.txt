@@ -1,0 +1,57 @@
+# =============================================================================
+# Interstate '76 - static recompilation host (64-bit Linux on win32hle)
+# =============================================================================
+cmake_minimum_required(VERSION 3.20)
+project(i76_recomp C)
+set(CMAKE_C_STANDARD 17)
+
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "a 64-bit host: the guest's 4 GB is one block of its memory (based)")
+endif()
+
+set(PCRECOMP "${CMAKE_SOURCE_DIR}/pcrecomp" CACHE PATH "pcrecomp checkout")
+set(GEN_DIR "${CMAKE_SOURCE_DIR}/src/recomp/gen" CACHE PATH "the lifted C (run_lift.py --out)")
+file(GLOB GEN_SOURCES CONFIGURE_DEPENDS "${GEN_DIR}/*.c")
+if(NOT GEN_SOURCES)
+  message(FATAL_ERROR "${GEN_DIR} is empty -- run run_lift.py first")
+endif()
+if(NOT EXISTS "${PCRECOMP}/runtime/recomp32/recomp_types.h")
+  message(FATAL_ERROR "no pcrecomp at ${PCRECOMP}: pass -DPCRECOMP=DIR")
+endif()
+
+set(I76_MEM_BASE "" CACHE STRING "host address of the guest's 4 GB (empty: anywhere)")
+
+set(I76_RECOMP_DEFS RECOMP_RETADDR=0u RECOMP_LOCAL_REGS RECOMP_X87_RING RECOMP_X87_LOCAL
+    RECOMP_RESOLVE_CACHE=16384 RECOMP_ICALL_SITE_CACHE)
+
+add_library(i76_gen OBJECT ${GEN_SOURCES})
+set_target_properties(i76_gen PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(i76_gen PRIVATE ${GEN_DIR} ${PCRECOMP}/runtime/win32hle ${PCRECOMP}/runtime/recomp32)
+target_compile_definitions(i76_gen PRIVATE ${I76_RECOMP_DEFS})
+if(I76_MEM_BASE)
+  target_compile_definitions(i76_gen PRIVATE RECOMP_MEM_BASE=${I76_MEM_BASE})
+endif()
+set(GEN_OPT "-O1" CACHE STRING "optimisation for the generated C")
+target_compile_options(i76_gen PRIVATE ${GEN_OPT} -w -fno-strict-aliasing -fwrapv)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+pkg_check_modules(SDL2_TTF REQUIRED IMPORTED_TARGET SDL2_ttf)
+
+set(HLE ${PCRECOMP}/runtime/win32hle)
+file(GLOB HLE_SOURCES CONFIGURE_DEPENDS "${HLE}/*.c")
+list(FILTER HLE_SOURCES EXCLUDE REGEX "_selftest\\.c$")
+
+add_executable(i76
+  src/host/main.c src/host/loader.c src/host/shims.c src/host/msvcrt.c src/host/mci.c
+  ${HLE_SOURCES} pcrecomp/runtime/cdda/cdda.c)
+target_include_directories(i76 PRIVATE src/host ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32 ${PCRECOMP}/runtime/cdda)
+target_compile_definitions(i76 PRIVATE ${I76_RECOMP_DEFS})
+if(I76_MEM_BASE)
+  target_compile_definitions(i76 PRIVATE RECOMP_MEM_BASE=${I76_MEM_BASE})
+endif()
+target_compile_options(i76 PRIVATE -fno-strict-aliasing -fwrapv)
+target_link_libraries(i76 PRIVATE i76_gen PkgConfig::SDL2 PkgConfig::SDL2_TTF dl m pthread)

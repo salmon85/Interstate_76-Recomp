@@ -1,0 +1,16 @@
+# --- game data and lifted output: never committed ---------------------------
+/game/
+/Disc Images/
+/work/
+/src/recomp/gen/
+/pcrecomp/
+/build/
+/shots/
+*.bmp
+*.log
+
+# --- build droppings --------------------------------------------------------
+*.o
+*.a
+__pycache__/
+.venv/

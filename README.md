@@ -1,0 +1,74 @@
+# Interstate '76 — Static Recompilation
+
+Static recompilation of **Interstate '76** (Activision, 1997, Windows 95) with
+its **Nitro Pack / Nitro Riders** add-on, from the shipping 1998
+Nitro-upgraded `I76.EXE` (and its DLLs) to native C, on the
+[pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain and its
+`runtime/win32hle` host. No emulator, no Wine.
+
+You bring your own discs: nothing from the game is in this repository, and no
+generated source either (the lifted C is written to the gitignored
+`src/recomp/gen/`).
+
+## Status
+
+| Stage | State |
+|---|---|
+| Lift | `I76.EXE` + `I76SHELL.DLL` + `STRLKUP.DLL` + `ZDX5DRAW.DLL`: 6,787 functions, 0 lift errors |
+| Boot | CRT, CD checks (CD1/CD2 volume labels), DirectDraw 640x480x8, DirectSound, GDI fonts |
+| Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
+| Campaign, missions, 3D | next |
+
+## Outside CD-ROM drives
+
+The game checks drive volume labels at start-up: `I76_CD2` (CD 2) and
+`I76_CD1` (CD 1). The host presents two virtual CD-ROM drives, `D:` (label
+`I76_CD2`) and `E:` (`I76_CD1`), both backed by the `game/` folder, and
+answers `GetLogicalDrives`, `GetDriveTypeA` and `GetVolumeInformationA`
+accordingly (`src/host/shims.c`).
+
+CD audio goes through MCI (`mciSendCommandA`), answered by `src/host/mci.c` on
+pcrecomp's `runtime/cdda`, from the `I76_CD2.CUE`/`I76_CD2.BIN` image in
+`Disc Images/` (or the path in `I76_CD_CUE`).
+
+## Building
+
+Prerequisites: a C compiler, CMake + Ninja, Python 3 with `capstone`, `pefile`
+and `unicorn`, and SDL2 + SDL2_ttf development packages.
+
+```sh
+# 1. the toolkit beside the project (either ../pcrecomp or ./pcrecomp)
+git clone https://github.com/sp00nznet/pcrecomp pcrecomp
+
+# 2. game files: the contents of CD 1 and CD 2 (and the Nitro Pack's UPGRADE
+#    folder) extracted into ./game, with the 1998 Nitro I76.EXE:
+#    I76.EXE, I76SHELL.DLL, STRLKUP.DLL, ZDX5DRAW.DLL, I76.ZFS, I76.ZIX,
+#    MISSIONS/, CUTSCENE/, MISS16/, MISS8/, ...  (see docs/INSTALL.md)
+
+# 3. analyse, lift, build
+python3 tools/gen/analyse.py game work/analysis
+python3 run_lift.py --work work/analysis --out src/recomp/gen
+cmake -S . -B build -G Ninja -DGEN_OPT=-O0 -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+
+# 4. run
+./build/i76 --game game --run
+```
+
+Options: `--headless`, `--game DIR`, `--fullscreen`, `--mute`, `--verbose`,
+`--frames N`, `--shot FILE.bmp`, `--watchdog SECONDS`.
+
+## Layout
+
+| path | what |
+|---|---|
+| `tools/gen/modules.py` | the lifted modules, their fixed bases and builds |
+| `tools/gen/analyse.py` | PE analysis, RTTI, disassembly, data code-pointer seeds |
+| `run_lift.py` | the multi-module lift driver (pcrecomp `tools/lift/generate.py` + `lift32`) |
+| `src/host/loader.c` | maps each module at its base, binds imports to lifted exports, host shims or data |
+| `src/host/msvcrt.c` | the MSVCRT.DLL the game imports, answered in C on libc |
+| `src/host/mci.c` | the CD-audio MCI device on pcrecomp's `cdda` (BIN/CUE) |
+| `src/host/shims.c` | virtual CD drives, anetdll/smackw32 stubs, misc Win32 gaps |
+| `src/host/main.c` | the host program, screenshots, frame pump |
+
+Based on pcrecomp and the port layout of cncr-recomp / ts-recomp.
