@@ -16,11 +16,14 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sys/mman.h>
 
 #include "win32hle.h"
 #include "host.h"
 #include "i76.h"
 #include <pthread.h>
+static volatile int g_watch_armed;
+static void *g_watch_page;
 #include <ucontext.h>
 #include <execinfo.h>
 
@@ -252,6 +255,17 @@ void i76_auto_tick(void) {
 }
 static void i76_pump(void) {
     hle_screen_pump();
+    if (getenv("I76_CEA0_WATCH")) {
+        static int sh_seen, armed;
+        uint32_t sp = MEM32(0x10D219C);
+        if (sp) sh_seen = 1;
+        if (sh_seen && !sp && !armed) {
+            uintptr_t pg = ((uintptr_t)g_mem_base + 0x5DCEA0) & ~(uintptr_t)4095;
+            g_watch_page = (void *)pg;
+            if (!mprotect(g_watch_page, 4096, PROT_READ)) { g_watch_armed = 1; armed = 1; }
+            fprintf(stderr, "[watchpage] armed at %p\n", g_watch_page);
+        }
+    }
     { static uint32_t last_cea0, last_541030; static int ww;
       if (getenv("I76_WALK")) {
         uint32_t v = MEM32(0x5DCEA0), s = MEM32(0x541030);
@@ -420,6 +434,15 @@ static void report(const char *why) {
 
 static void on_fault(int sig, siginfo_t *si, void *uc) {
     static volatile int once;
+    if (g_watch_armed && (char *)si->si_addr >= (char *)g_watch_page && (char *)si->si_addr < (char *)g_watch_page + 4096) {
+        mprotect(g_watch_page, 4096, PROT_READ | PROT_WRITE);
+        g_watch_armed = 0;
+        fprintf(stderr, "[watchpage] write at guest %08X\n",
+                (uint32_t)((uintptr_t)si->si_addr - (uintptr_t)g_mem_base));
+        void *bt[32]; int nb = backtrace(bt, 32);
+        backtrace_symbols_fd(bt, nb, 2);
+        return;
+    }
     if (__sync_lock_test_and_set(&once, 1)) _exit(3);
     char why[96];
     uintptr_t a = (uintptr_t)si->si_addr, base = (uintptr_t)g_mem_base;
