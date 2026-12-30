@@ -289,7 +289,7 @@ static int do_scanf(scan_src *c, const char *fmt, uint32_t args) {
         int width = 0; while (*p >= '0' && *p <= '9') width = width * 10 + (*p++ - '0');
         int lng = 0; while (*p == 'h' || *p == 'l' || *p == 'L') { if (*p == 'l') lng = 1; p++; }
         char conv = *p++;
-        if (conv == 'n') { if (!suppress) { MEM32(args) = (uint32_t)c->pos; args += 4; } continue; }
+        if (conv == 'n') { if (!suppress) { MEM32(MEM32(args)) = (uint32_t)c->pos; args += 4; } continue; }
         if (conv == '[') { /* scan set */
             int neg = 0; if (*p == '^') { neg = 1; p++; }
             unsigned char set[256] = {0};
@@ -346,9 +346,9 @@ static int do_scanf(scan_src *c, const char *fmt, uint32_t args) {
                 long long v; int base = conv == 'o' ? 8 : (conv == 'x' || conv == 'X' || conv == 'p') ? 16 : conv == 'i' ? 0 : 10;
                 v = strtoll(tok, NULL, base);
                 if (!suppress) {
-                    if (lng) { MEM32(args) = (uint32_t)v; MEM32(args + 4) = (uint32_t)((unsigned long long)v >> 32); args += 8; }
-                    else if (conv == 'p') { MEM32(args) = (uint32_t)v; args += 4; }
-                    else { MEM32(args) = (uint32_t)v; args += 4; }
+                    if (lng) { uint32_t dst = MEM32(args); MEM32(dst) = (uint32_t)v; MEM32(dst + 4) = (uint32_t)((unsigned long long)v >> 32); args += 8; }
+                    else if (conv == 'p') { MEM32(MEM32(args)) = (uint32_t)v; args += 4; }
+                    else { MEM32(MEM32(args)) = (uint32_t)v; args += 4; }
                     assigned++;
                 }
                 continue;
@@ -381,7 +381,20 @@ static void m_fscanf(void) {
     mstream *s = st_of(A32(0)); const char *fmt = G(A32(1));
     if (!s || !s->f || !fmt) CRET(-1);
     scan_src c = { NULL, 0, s->f };
-    CRET(do_scanf(&c, fmt, g_esp + 12));
+    int r = do_scanf(&c, fmt, g_esp + 12);
+    if (getenv("I76_SCAN_TRACE")) {
+        char esc[4][32]; int k = 0;
+        for (const char *q = fmt; *q && k < 4; q++) {
+            int n = 0;
+            if (*q == '\n') { esc[k][n++] = '\\'; esc[k][n++] = 'n'; }
+            else if (*q == '\r') { esc[k][n++] = '\\'; esc[k][n++] = 'r'; }
+            else if (*q == '\t') { esc[k][n++] = '\\'; esc[k][n++] = 't'; }
+            else esc[k][n++] = *q;
+            esc[k][n] = 0; k++;
+        }
+        fprintf(stderr, "[fscanf] esp=%08X fmt=\"%s%s%s%s\" -> %d (tell %ld) [arg0ptr=%08X]\n", g_esp, esc[0], k > 1 ? esc[1] : "", k > 2 ? esc[2] : "", k > 3 ? esc[3] : "", r, ftell(s->f), r > 0 ? MEM32(g_esp + 12) : 0u);
+    }
+    CRET(r);
 }
 
 /* ---- conversions ---------------------------------------------------------- */
@@ -389,26 +402,45 @@ static void m_atoi(void) { CRET(atoi(G(A32(0)))); }
 static void m_atol(void) { CRET((uint32_t)atol(G(A32(0)))); }
 static void m_rand(void) { CRET((uint32_t)rand()); }
 static void m_srand(void){ srand(A32(0)); CRETV(); }
+static int32_t qs_cmpv(uint32_t base, uint32_t sz, uint32_t cmp, uint32_t i, uint32_t j) {
+    uint32_t a[2]; a[0] = base + i * sz; a[1] = base + j * sz;
+    return (int32_t)hle_call_guest(cmp, 2, a);
+}
+static void qs_swapv(uint8_t *b, uint32_t sz, uint32_t i, uint32_t j) {
+    if (i == j) return;
+    uint8_t *p = b + (size_t)i * sz, *q = b + (size_t)j * sz;
+    for (uint32_t k = 0; k < sz; k++) { uint8_t t = p[k]; p[k] = q[k]; q[k] = t; }
+}
 static void m_qsort(void) {
     uint32_t base = A32(0), n = A32(1), sz = A32(2), cmp = A32(3);
     uint8_t *b = hle_ptr(base);
-    /* simple insertion sort calling the guest comparator (stable enough, small n) */
-    uint8_t *tmp = malloc(sz);
-    for (uint32_t i = 1; i < n; i++) {
-        memcpy(tmp, b + (size_t)i * sz, sz);
-        uint32_t j = i;
-        while (j > 0) {
-            uint32_t a = base + (j - 1) * sz, c = base + j * sz;
-            /* comparator sees the two elements; the second is in tmp, put it in place first */
-            memcpy(b + (size_t)j * sz, tmp, sz);
-            int32_t r = (int32_t)hle_call_guest(cmp, 2, (uint32_t[]){ a, c });
-            if (r <= 0) break;
-            memcpy(b + (size_t)j * sz, b + (size_t)(j - 1) * sz, sz);
-            j--;
+    if (n < 2 || !sz || !cmp) CRETV();
+    /* iterative quicksort (Lomuto, median-of-three) with the guest comparator */
+    struct { uint32_t lo, hi; } st[64];
+    int sp = 0;
+    st[sp].lo = 0; st[sp].hi = n - 1; sp++;
+    while (sp > 0) {
+        uint32_t lo = st[--sp].lo, hi = st[sp].hi;
+        while (lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            if (qs_cmpv(base, sz, cmp, lo, mid) > 0) qs_swapv(b, sz, lo, mid);
+            if (qs_cmpv(base, sz, cmp, lo, hi) > 0) qs_swapv(b, sz, lo, hi);
+            if (qs_cmpv(base, sz, cmp, mid, hi) > 0) qs_swapv(b, sz, mid, hi);
+            qs_swapv(b, sz, mid, hi);          /* median as pivot, at hi */
+            uint32_t i = lo;
+            for (uint32_t j = lo; j < hi; j++)
+                if (qs_cmpv(base, sz, cmp, j, hi) < 0) { qs_swapv(b, sz, i, j); i++; }
+            qs_swapv(b, sz, i, hi);
+            if (i - lo < hi - i) {
+                if (i > lo + 1) { st[sp].lo = lo; st[sp].hi = i - 1; sp++; }
+                lo = i + 1;
+            } else {
+                if (i + 1 < hi) { st[sp].lo = i + 1; st[sp].hi = hi; sp++; }
+                if (i == 0) break;
+                hi = i - 1;
+            }
         }
-        memcpy(b + (size_t)j * sz, tmp, sz);
     }
-    free(tmp);
     CRETV();
 }
 static void m_bsearch(void) {

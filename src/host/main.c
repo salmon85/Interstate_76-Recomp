@@ -267,7 +267,9 @@ static void i76_pump(void) {
         if (!did_vpp && lv && MEM32(0x1058198) && hle_ticks_ms() - g_start_ms > (uint32_t)atoi(lv)) {
             did_vpp = 1;
             uint32_t svc = MEM32(0x1058198);
-            uint32_t a[3] = { 0x10581A0u, 0x1043124u, 0u };
+            uint32_t nam = 0x1043124u;   /* "vppirna1.vcf" */
+            if (getenv("I76_VPP_FILE")) nam = hle_guest_strdup(getenv("I76_VPP_FILE"));
+            uint32_t a[3] = { 0x10581A0u, nam, 0u };
             uint32_t r = hle_call_guest(MEM32(svc + 0x14), 3, a);
             fprintf(stderr, "[host] I76_LOAD_VPP: svc+14=%08X ret=%08X blockcount=%u work=%u\n",
                     MEM32(svc + 0x14), r, MEM32(0x10581DC), MEM32(0x10CC4F8));
@@ -301,6 +303,21 @@ static void i76_pump(void) {
             }
             hle_call_guest(0x01002130u, 0, NULL);
             fprintf(stderr, "[host] after 2130: blockcount=%u work=%u\n", MEM32(0x10581DC), MEM32(0x10CC4F8));
+            for (int i = 0; i < 6; i++) {
+                char nm[32]; uint32_t a0 = 0x10585A0u + (uint32_t)i * 0x1Eu;
+                for (int j = 0; j < 31; j++) { nm[j] = (char)MEM8(a0 + (uint32_t)j); if (!nm[j]) break; nm[j + 1] = 0; }
+                fprintf(stderr, "  wn[%d]='%s' wkey=%08X\n", i, nm, MEM32(0x104F860u + (uint32_t)i * 0x20u));
+            }
+            { char b[96]; uint32_t a0 = 0x10581B0u;
+              for (int j = 0; j < 95; j++) { b[j] = (char)MEM8(a0 + (uint32_t)j); if (b[j] && (b[j] < 32 || b[j] > 126)) b[j] = '.'; if (!b[j]) { for (int k = j + 1; k < 96; k++) b[k] = 0; break; } }
+              fprintf(stderr, "  block+0x10='%s'\n", b);
+              for (int j = 0; j < 95; j++) { b[j] = (char)MEM8(0x10589C0u + (uint32_t)j); if (b[j] && (b[j] < 32 || b[j] > 126)) b[j] = '.'; if (!b[j]) { for (int k = j + 1; k < 96; k++) b[k] = 0; break; } }
+              fprintf(stderr, "  block+0x820='%s'\n", b);
+            }
+            for (int i = 0; i < 30; i++) {
+                char nm[33]; uint32_t a0 = 0x104F730u + (uint32_t)i * 1u;
+                (void)nm; (void)a0; break;
+            }
         }
     }
     i76_auto_tick();
