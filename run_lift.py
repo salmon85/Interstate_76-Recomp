@@ -82,6 +82,9 @@ PATCHES = {
         0x010147A0: _DBG % 5,
         0x010145F0: _DBG % 6,
         0x01003E70: _DBG % 7,
+        0x01011710: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(8, MEM32(0x1056C2C), MEM32(0x10D2164), 0); }',
+        0x01011B2D: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(9, MEM32(0x1056C2C), MEM32(0x10D2164), MEM32(0x5DCEA0)); }',
+        0x0101079C: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(10, 0, 0, 0); }',
     },
 }
 
