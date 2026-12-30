@@ -113,6 +113,28 @@ something fills them) and the trio `sub_0100442C` / `sub_010044CD` /
 `sub_01018E90` posts `0xC00F` -> `sub_01003AC0` registers `sub_01003E70`) is
 the missing link.
 
+### After the msvcrt scanf fix (i76.zix parses)
+
+`do_scanf` wrote numeric conversions to the vararg slot instead of the pointer
+the slot held (`MEM32(args) = v` instead of `MEM32(MEM32(args)) = v`), so the
+count of `i76.zix` was never stored and `sub_004B23E0` parsed 0 files; also
+`m_qsort` was an insertion sort, hopeless for the 23k-entry pack db. Both fixed
+in `src/host/msvcrt.c` (iterative median-of-three quicksort calling the guest
+comparator).
+
+Now at startup: archive listing 6200 entries, pack database 23507 records
+(`hl1.m16`, `3x1.vqm`, ...; record: 16-byte key + `+0x10` pack idx + `+0x14`
+offset + `+0x18` size). The vehicle service `services+0x14(0x10581A0, "vppa01.vcf", 0)`
+returns with the shell block filled: count 4 for `vppa01.vcf` (3 for
+`vppirna1.vcf`), entries field0 = 2,3,4, name slots still **empty**, and
+`block+0x820` = "vppirnha.vdf". `sub_01002130` then copies it to the working
+arrays (work 3/4).
+
+TRAINING still faults in `sub_01035250` at the `sub_010337B0(2, 0x10D1DAC)`
+lookup because the entry *names* are empty, so the name match against the list
+never succeeds. Next: find who fills the block name slots (the VCF record's
+name strings as `sub_0102C850` receives them from `sub_0102D650`).
+
 ### The "pack database" the VCF load needs (game side)
 
 `sub_0046FFC0(name)` = find record by name: 16-byte lowercase key -> bsearch in
