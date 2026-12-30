@@ -1064,3 +1064,32 @@ the recipe above):
       4200:move:293:353,4700:click:293:353,\
       7000:move:250:193,7200:click:250:193,\
       8000:move:345:427,8200:click:345:427"
+
+## Natural MELEE menu and multi-trip campaign progression
+
+The natural main-menu MELEE path works without sending shell messages:
+MELEE (446,311) opens the flyout with MULTI MELEE (393,350) and AUTO MELEE
+(489,350); hovering/clicking AUTO MELEE opens a submenu with SCENARIO
+(437,378) and INSTANT MELEE (531,378). Both SCENARIO and INSTANT MELEE
+install the AUTO MELEE driver-entry screen proc `sub_01028610`; selecting a
+scenario row (112,115) then ENTER AREA (290,463) exits with f20=4 (proc37
+`(4,4,0)`), the same as the scripted `send:C024:6:6` route.
+
+The entry form's f20=5 promotion sites (`0x01028662`/`0x01028C31`) are gated
+on `[0x10D217C]` being in 6..9 and the comm/network state
+`sub_0102E3D0() == 1` (`[0x10F21CC] == 3`). Every single-player route
+(TRIP/TRAINING, TRIP/NEW TRIP, AUTO MELEE SCENARIO/INSTANT MELEE) exits with
+f20=2 or f20=4, so the single-player campaign does not use the f20=5
+session path (that path is the multiplayer/comm start).
+
+After the first trip mission (T01) the post-mission salvage screen goes
+straight to ACCEPT SALVAGE -> LEAVE WITHOUT TAKING SALVAGE? YES -> BUILD AND
+REPAIR FORM -> DONE -> GROOVE/LEAVE FIELD SALVAGE? YES -> the next mission.
+Starting with the second trip result, the CAR / VAN INVENTORY screen first
+shows an extra reminder modal: "REMEMBER, USE THE \"SAVE BOOKMARK\" BUTTON TO
+SAVE YOUR PLACE IN THE TRIP." with OK at (320,262); dismiss OK before the
+ACCEPT SALVAGE / FIELD SALVAGE clicks. With this handled, the shell loop
+advances T01 -> T02 -> T03 and beyond; three distinct mission worlds were
+verified from the runtime code bases and screenshots (T01 highway with
+Seagraves/Wellman/Brownfield/Lubbock sign, T02 canyon / US 385, T03
+dusk/night mountain road).

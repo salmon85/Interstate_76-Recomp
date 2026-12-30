@@ -8,6 +8,8 @@
 - [x] Verify TRIP -> NEW TRIP starts the T01 campaign mission and renders/drives
 - [x] Trace mission script VM, mission result path (successAll -> 0x4C2164=1), and post-mission shell flow (T01 salvage -> BUILD AND REPAIR -> T02 starts)
 - [x] Verify Save Bookmark (writes `savegame.dir` / `save000.cmp`) and Load Bookmark (restores saved salvage/inventory state)
+- [x] Verify natural MELEE menu (AUTO MELEE -> SCENARIO/INSTANT MELEE -> f20=4) and multi-trip campaign loop through T03 including the post-mission Save Bookmark reminder modal (OK at 320,262)
+- [x] Investigate f20=5: only the entry form's comm/multiplayer promotion path; single-player routes use f20=2/4
 - [x] Add `I76_CTX` script-context dump knob; remove temporary debug instrumentation
 - [x] Update `docs/NOTES.md`, `README.md`, `TODO.md`; stage and commit
-- [ ] Investigate f20=5 session start and full 16-trip campaign completion
+- [ ] Verify remaining trips to campaign end; implement MULTI MELEE/f20=5 session path
