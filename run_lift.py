@@ -74,6 +74,9 @@ HOT_FUNCTIONS = {}
 # (session screen 1), proc7 = C00F screen proc 0x01003E70.
 _DBG = '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(%d, MEM32(0x10581DC), MEM32(0x10CC4F8), 0); }'
 PATCHES = {
+    'game': {
+        0x0040E97A: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(11, ecx, MEM32(0x5DCEA0), 0); }',
+    },
     'shell': {
         0x01001800: _DBG % 1,
         0x0102D650: _DBG % 2,
