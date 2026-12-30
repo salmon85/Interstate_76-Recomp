@@ -19,7 +19,7 @@ generated source either (the lifted C is written to the gitignored
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
-| Campaign, missions, 3D | not yet — TRAINING / NEW TRIP hit a NULL in the shell vehicle table (see `docs/NOTES.md`) |
+| Campaign, missions, 3D | not yet — `I76_SESSION=1` gets TRAINING / NEW TRIP past the shell vehicle-table crash into the "Save Bookmark" screen; interaction there is the next lead (see `docs/NOTES.md`) |
 
 Scripted headless input for testing:
 

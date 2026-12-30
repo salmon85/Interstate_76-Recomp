@@ -42,6 +42,8 @@ extern const win32hle_shim i76_mci_shims[];
 
 /* mci.c */
 void i76_mci_init(const char *cue);
+/* temporary debug hook the lifted code can call (I76_DBG=1) */
+void i76_dbg(int id, unsigned a, unsigned b, unsigned c);
 
 /* screen size etc. */
 extern const char *i76_shot;

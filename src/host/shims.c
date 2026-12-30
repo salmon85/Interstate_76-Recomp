@@ -89,6 +89,21 @@ static void s_void0(void)      { RETV(0); }
 
 /* ---- misc win32 win32hle hasn't got --------------------------------------- */
 static void k_HeapCompact(void) { RET(0, 2); }
+/* PostMessageA/SendMessageA tracing: the shell's own screen protocol rides on
+ * 0xC0xx messages posted to the game window (I76_MSGS=1). */
+static void msg_PostMessageA(void) {
+    uint32_t h = A32(0), m = A32(1), w = A32(2), l = A32(3);
+    if (getenv("I76_MSGS") || (i76_verbose && m >= 0xC000))
+        fprintf(stderr, "[post] hwnd=%X msg=%04X w=%08X l=%08X\n", h, m, w, l);
+    hle_post_message(h, m, w, l);
+    RET(1, 4);
+}
+static void msg_SendMessageA(void) {
+    uint32_t h = A32(0), m = A32(1), w = A32(2), l = A32(3);
+    if (getenv("I76_MSGS") || (i76_verbose && m >= 0xC000))
+        fprintf(stderr, "[send] hwnd=%X msg=%04X w=%08X l=%08X\n", h, m, w, l);
+    RET(hle_send(h, m, w, l), 4);
+}
 static void u_GetKeyboardType(void) {
     uint32_t t = A32(0);
     RET(t == 0 ? 4u : t == 1 ? 0u : 12u, 1);   /* enhanced 101/102-key, 12 function keys */
@@ -168,6 +183,7 @@ const win32hle_shim i76_shims[] = {
     { "GdiFlush", g_GdiFlush }, { "SetMapperFlags", g_SetMapperFlags },
     { "SetDIBitsToDevice", g_SetDIBitsToDevice }, { "GetTextExtentExPointA", g_GetTextExtentExPointA },
     { "auxGetNumDevs", w_auxGetNumDevs }, { "auxGetDevCapsA", w_auxGetDevCapsA }, { "auxSetVolume", w_auxSetVolume },
+    { "PostMessageA", msg_PostMessageA }, { "SendMessageA", msg_SendMessageA },
 
     /* anetdll */
     { "anetdll.dll#1", a_fail_4 }, { "dpCreate", a_fail_4 }, { "dpDestroy", a_ok_1 },

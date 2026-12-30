@@ -89,9 +89,33 @@ static int dump_shot(const char *path) {
     frame_rgb(px, w, h, pitch, bpp, pal, rgb, ow, oh);
     return write_bmp(path, rgb, ow, oh);
 }
+void i76_dbg(int id, unsigned a, unsigned b, unsigned c) {
+    if (getenv("I76_DBG")) fprintf(stderr, "[dbg] proc%d args %08X %08X %08X\n", id, a, b, c);
+}
 static void on_proc_msg(uint32_t hwnd, uint32_t msg, uint32_t w, uint32_t l) {
     if (getenv("I76_MSGS") || (i76_verbose && msg >= 0xC000))
         fprintf(stderr, "[msg] hwnd=%X msg=%04X w=%08X l=%08X\n", hwnd, msg, w, l);
+    if (msg >= 0xC000 && getenv("I76_MSGS"))
+        fprintf(stderr, "[dbg] session flag=%u screen=%u\n", MEM32(0x10D21AC), MEM32(0x10D2194));
+    if (msg == 0xC022 && !MEM32(0x10581DC) && getenv("I76_SESSION")) {
+        fprintf(stderr, "[host] activating screen session 1 before C022\n");
+        MEM32(0x10D21AC) = 1;
+        MEM32(0x10D2194) = 1;
+    }
+    if (msg == 0xC022 && !MEM32(0x10581DC) && getenv("I76_PRE_C00F")) {
+        fprintf(stderr, "[host] C022 with empty vehicle table: drive the 0xC00F screen first\n");
+        hle_send(hwnd, 0xC00F, 0, 0);
+        if (getenv("I76_PRE_STATUS") && MEM32(0x10CC514)) MEM32(MEM32(0x10CC514) + 0x10) = 1;
+        for (int i = 0; i < 400; i++) {
+            uint32_t proc = MEM32(0x10D219C);
+            if (proc != 0x01003E70u) break;
+            uint32_t args[4] = { MEM32(0x10CC53C), 0x10D2178, 0x10D2198, MEM32(0x1049BBC) };
+            hle_call_guest(proc, 4, args);
+        }
+        fprintf(stderr, "[host] vehicle table now %u entries, screen proc %08X, ui obj %08X status %d\n",
+                MEM32(0x10581DC), MEM32(0x10D219C),
+                MEM32(0x10CC514), MEM32(0x10CC514) ? (int)MEM32(MEM32(0x10CC514) + 0x10) : -1);
+    }
 }
 static void on_primary(void) {
     g_frames++;
@@ -109,7 +133,7 @@ static unsigned g_last_seq;
 #define WM_RBUTTONDOWN 0x204
 #define WM_RBUTTONUP 0x205
 typedef struct { uint32_t at; int kind; int a, b; char path[256]; } astep_t;
-enum { A_MOVE = 1, A_CLICK, A_RCLICK, A_LDOWN, A_LUP, A_RDOWN, A_RUP, A_KEYDOWN, A_KEYUP, A_SHOT, A_WAIT };
+enum { A_MOVE = 1, A_CLICK, A_RCLICK, A_LDOWN, A_LUP, A_RDOWN, A_RUP, A_KEYDOWN, A_KEYUP, A_SHOT, A_WAIT, A_SEND };
 static astep_t g_auto[256];
 static int g_nauto, g_auto_i, g_auto_ready;
 static const struct { const char *name; uint32_t vk, scan; } g_keynames[] = {
@@ -153,6 +177,10 @@ static void auto_parse(void) {
         else if (!strcmp(c1, "keyup") && c2) { uint32_t vk, sc; if (key_lookup(c2, &vk, &sc)) auto_add((uint32_t)ms, A_KEYUP, (int)vk, (int)sc, NULL); }
         else if (!strcmp(c1, "key") && c2) { uint32_t vk, sc; if (key_lookup(c2, &vk, &sc)) { auto_add((uint32_t)ms, A_KEYDOWN, (int)vk, (int)sc, NULL); auto_add((uint32_t)ms + 90, A_KEYUP, (int)vk, (int)sc, NULL); } }
         else if (!strcmp(c1, "shot") && c2) auto_add((uint32_t)ms, A_SHOT, 0, 0, c2);
+        else if (!strcmp(c1, "send") && c2) {
+            unsigned m = 0, wp = 0, lp = 0;
+            if (sscanf(c2, "%i:%i:%i", &m, &wp, &lp) >= 1) auto_add((uint32_t)ms, A_SEND, (int)m, (int)wp, NULL), g_auto[g_nauto - 1].b = (int)lp;
+        }
         else if (!strcmp(c1, "wait")) auto_add((uint32_t)ms, A_WAIT, 0, 0, NULL);
     }
     g_auto_ready = g_nauto > 0;
@@ -180,6 +208,12 @@ static void auto_run(void) {
         case A_KEYDOWN: hle_input_key(1, (uint32_t)s->a, (uint32_t)s->b); break;
         case A_KEYUP: hle_input_key(0, (uint32_t)s->a, (uint32_t)s->b); break;
         case A_SHOT: dump_shot(abs_path(s->path)); break;
+        case A_SEND: {
+            uint32_t h = hle_first_hwnd();
+            fprintf(stderr, "[host] send msg %04X w=%X to hwnd %X\n", (unsigned)s->a, (unsigned)s->b, h);
+            hle_send(h, (uint32_t)s->a, (uint32_t)s->b, 0);
+            break;
+        }
         case A_WAIT: break;
         }
         if (i76_verbose) fprintf(stderr, "[auto] %u ms: %d (%d,%d)\n", now, s->kind, s->a, s->b);
@@ -187,8 +221,34 @@ static void auto_run(void) {
 }
 static void i76_pump(void) {
     hle_screen_pump();
+    static int did_a90;
+    if (!did_a90 && getenv("I76_INIT_A90") && MEM32(0x1058198) && g_frames >= 1) {
+        did_a90 = 1;
+        fprintf(stderr, "[host] calling sub_01001A90 (shell vehicle base load)\n");
+        hle_call_guest(0x01001A90u, 0, NULL);
+        fprintf(stderr, "[host] after a90: block=%u workcount=%u\n", MEM32(0x10581DC), MEM32(0x10CC4F8));
+    }
     if (!g_start_ms) g_start_ms = hle_ticks_ms();
     auto_run();
+    {   /* debug: the shell UI object's screen-state field (I76_DBG) */
+        static uint32_t last_obj, last_st, last_proc;
+        uint32_t o = MEM32(0x10CC514);
+        if (getenv("I76_DBG") && MEM32(0x10D219C) != last_proc) {
+            last_proc = MEM32(0x10D219C);
+            fprintf(stderr, "[dbg] screen proc -> %08X\n", last_proc);
+        }
+        static uint32_t last_work;
+        if (getenv("I76_DBG") && MEM32(0x10CC4F8) != last_work) {
+            last_work = MEM32(0x10CC4F8);
+            fprintf(stderr, "[dbg] working vehicle count -> %u\n", last_work);
+        }
+        if (getenv("I76_DBG") && o && MEM32(o + 0x10) != last_st) {
+            last_st = MEM32(o + 0x10); last_obj = o;
+            fprintf(stderr, "[dbg] ui obj %08X status -> %u (veh table %u, session %u/%u)\n", o, last_st,
+                    MEM32(0x10581DC), MEM32(0x10D21AC), MEM32(0x10D2194));
+        }
+        (void)last_obj;
+    }
     const uint8_t *px; const uint32_t *pal; int w, h, pitch, bpp; unsigned seq;
     if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq)) return;
     if (seq != g_last_seq) {
