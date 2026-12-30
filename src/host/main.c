@@ -367,6 +367,8 @@ static void *watchdog_thread(void *arg) {
     fprintf(stderr, "[watchdog] %d s: in sub_%08X, last import %s, %ld frames\n", s, g_cur_func,
             g_cur_import ? g_cur_import : "(none)", g_frames);
     if (getenv("I76_WALK")) {   /* dump the game's block lists the commit walker uses */
+        fprintf(stderr, "[walk] state: 5A7CD0=%08X 504C1C=%08X 4FE534=%08X 5DCF98=%08X 5DCF7C=%08X 4C2164=%08X\n",
+                MEM32(0x5A7CD0), MEM32(0x504C1C), MEM32(0x4FE534), MEM32(0x5DCF98), MEM32(0x5DCF7C), MEM32(0x4C2164));
         for (uint32_t h = 0x52DBA8u; h < 0x52FB5Cu; h += 4) {
             uint32_t n = MEM32(h); if (!n) continue;
             fprintf(stderr, "[walk] head %08X:", h);
