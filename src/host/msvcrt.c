@@ -467,12 +467,20 @@ static void m_div(void) {
     g_edx = (uint32_t)r;
     CRET(q);
 }
+/* floor(double) is cdecl: the argument is a qword on the guest stack and the
+ * result comes back on the x87 stack (the caller then calls _ftol). _isnan
+ * likewise takes its double on the stack and returns an int in eax. */
 static void m_floor(void) {
-    double x = g_stp[0];
-    g_stp[0] = floor(x);
+    double x;
+    memcpy(&x, (const void *)ADDR(g_esp + 4), sizeof x);
+    fp_push_ring(floor(x), 0);
     CRETV();
 }
-static void m_isnan(void) { double x = g_stp[0]; CRET(isnan(x) ? 1 : 0); }
+static void m_isnan(void) {
+    double x;
+    memcpy(&x, (const void *)ADDR(g_esp + 4), sizeof x);
+    CRET(isnan(x) ? 1 : 0);
+}
 /* the _CI* functions: arguments on the FP stack, result in st(0) */
 static void m_CIacos(void)  { double x = g_stp[0]; fp_pop_ring(); fp_push_ring(acos(x), 0); CRETV(); }
 static void m_CIasin(void)  { double x = g_stp[0]; fp_pop_ring(); fp_push_ring(asin(x), 0); CRETV(); }

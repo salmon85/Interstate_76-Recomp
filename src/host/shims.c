@@ -57,20 +57,43 @@ static void w_auxGetDevCapsA(void)     { RET(MMSYSERR_NODRIVER, 3); }
 static void w_auxSetVolume(void)       { RET(MMSYSERR_NODRIVER, 2); }
 
 /* ---- anetdll.dll (DirectPlay 3): there are no transports ------------------ */
+/* anetdll's exports are __cdecl: the game's own code pops the arguments after
+ * every call (`call edi; add esp, 0x18`), so these stubs must pop only the
+ * RECOMP_ICALL return slot — popping the arguments too made every call site
+ * drift the stack upward (sub_00454090's retry loop ran out of stack).
+ *
+ * The mission-start path (sub_00452D40 -> sub_00454090) still goes through the
+ * anetdll session layer in single player: dpEnumGroups must invoke the game's
+ * callback (0x4554E0) with a group id, or sub_00454090 waits for it for ever;
+ * then dpEnumPlayers / dpEnumGroupPlayers enumerate one local player (2, the
+ * callbacks skip the 0xFA01 sentinel). */
 #define DPERR_UNAVAILABLE 0x887700BBu
 #define DPERR_NOTCONNECTED 0x887700A2u
+#define DPERR_NOMESSAGES 0x88770082u
 static void a_fail_0(void)  { RET(DPERR_UNAVAILABLE, 0); }
-static void a_fail_1(void)  { RET(DPERR_UNAVAILABLE, 1); }
-static void a_fail_2(void)  { RET(DPERR_UNAVAILABLE, 2); }
-static void a_fail_3(void)  { RET(DPERR_UNAVAILABLE, 3); }
-static void a_fail_4(void)  { RET(DPERR_UNAVAILABLE, 4); }
-static void a_fail_5(void)  { RET(DPERR_UNAVAILABLE, 5); }
-static void a_fail_6(void)  { RET(DPERR_UNAVAILABLE, 6); }
-static void a_fail_7(void)  { RET(DPERR_UNAVAILABLE, 7); }
-static void a_fail_8(void)  { RET(DPERR_UNAVAILABLE, 8); }
 static void a_ok_0(void)    { RET(0, 0); }
-static void a_ok_1(void)    { RET(0, 1); }
-static void a_ok_2(void)    { RET(0, 2); }
+/* A session callback is a guest __stdcall with four arguments (ret 0x10). */
+static void a_cb(uint32_t fn, uint32_t a, uint32_t b) {
+    if (!fn) return;
+    uint32_t args[4] = { a, b, 0, 0 };
+    hle_call_guest(fn, 4, args);
+}
+static void a_dpEnumGroups(void) {                /* (h, ?, cb, ?, ?) */
+    a_cb(A32(2), 1, 1); RET(0, 0);
+}
+static void a_dpEnumPlayers(void) {               /* (h, ?, cb, ?, ?) */
+    a_cb(A32(2), 2, 1); RET(0, 0);
+}
+static void a_dpEnumGroupPlayers(void) {          /* (h, group, ?, cb, ?) */
+    a_cb(A32(3), 2, 1); RET(0, 0);
+}
+static void a_dpGetPlayerName(void) {             /* (h, id, buf, size) */
+    uint32_t buf = A32(2), n = A32(3);
+    if (buf && n) snprintf((char *)ADDR(buf), n, "Player");
+    RET(0, 0);
+}
+static void a_dpReceive(void) { RET(DPERR_NOMESSAGES, 0); }
+static void a_dpSend(void)    { RET(0, 0); }
 
 /* ---- smackw32.dll: SmackOpen fails, so the videos are skipped ------------- */
 static void s_SmackOpen(void)  { RET(0, 3); }   /* (name, flags, extra) -> NULL */
@@ -88,7 +111,26 @@ static void s_void4x(void)     { RETV(4); }
 static void s_void0(void)      { RETV(0); }
 
 /* ---- misc win32 win32hle hasn't got --------------------------------------- */
+/* The game keeps its clock as a float32 of seconds since boot
+ * (GetTickCount() * 0.001): with a host uptime of days the float's 62 ms
+ * granularity swallows the per-frame deltas (the clock freezes and
+ * sub_00452F20's 5 s session timer never expires). Start the guest's clock at
+ * 1 s and let it run from there. */
+static uint32_t g_tick0;
+static void k_GetTickCount_rel(void) {
+    uint32_t now = hle_ticks_ms();
+    if (!g_tick0) g_tick0 = now - 1000u;
+    RET(now - g_tick0, 0);
+}
 static void k_HeapCompact(void) { RET(0, 2); }
+/* The game's .map animation objects (44A3A6) read +0x14 (rate) and +0x18
+ * (flags) right after HeapAlloc(h, 0, 0x34) without initialising them, so
+ * they rely on fresh heap blocks being zero. A recycled block with stale data
+ * can set the flags bit and start a zero-interval timer, which spins forever
+ * in sub_0044B2D0. Keep HeapAlloc zeroed like fresh Windows heap pages. */
+static void k_HeapAlloc_zero(void) {                    /* (hHeap, flags, size) */
+    RET(hle_va(hle_heap_alloc(A32(2), 1)), 3);
+}
 /* PostMessageA/SendMessageA tracing: the shell's own screen protocol rides on
  * 0xC0xx messages posted to the game window (I76_MSGS=1). */
 static void msg_PostMessageA(void) {
@@ -207,16 +249,18 @@ const win32hle_shim i76_shims[] = {
     { "SetDIBitsToDevice", g_SetDIBitsToDevice }, { "GetTextExtentExPointA", g_GetTextExtentExPointA },
     { "auxGetNumDevs", w_auxGetNumDevs }, { "auxGetDevCapsA", w_auxGetDevCapsA }, { "auxSetVolume", w_auxSetVolume },
     { "PostMessageA", msg_PostMessageA }, { "SendMessageA", msg_SendMessageA },
+    { "GetTickCount", k_GetTickCount_rel }, { "timeGetTime", k_GetTickCount_rel },
+    { "HeapAlloc", k_HeapAlloc_zero },
     { "GetCursorPos", u_GetCursorPos_tick }, { "GetAsyncKeyState", u_GetAsyncKeyState_tick },
 
-    /* anetdll */
-    { "anetdll.dll#1", a_fail_4 }, { "dpCreate", a_fail_4 }, { "dpDestroy", a_ok_1 },
-    { "dpEnumTransports", a_fail_4 }, { "dpEnumSessions", a_fail_4 }, { "dpGetSessionDesc", a_fail_3 },
-    { "dpOpen", a_fail_4 }, { "dpClose", a_ok_1 }, { "dpCreatePlayer", a_fail_4 }, { "dpDestroyPlayer", a_ok_2 },
-    { "dpSetGameServer", a_fail_3 }, { "dpSetPlayerData", a_fail_5 }, { "dpGetPlayerData", a_fail_5 },
-    { "dpSend", a_fail_5 }, { "dpReceive", a_fail_4 }, { "dpEnumPlayers", a_fail_4 }, { "dpEnumGroups", a_fail_4 },
-    { "dpEnumGroupPlayers", a_fail_4 }, { "dpCreateGroup", a_fail_4 }, { "dpAddPlayerToGroup", a_fail_3 },
-    { "dpFreeze", a_fail_2 }, { "dpGetPlayerName", a_fail_3 }, { "dp_enableDebugPrint", a_ok_1 },
+    /* anetdll (all __cdecl: pop no arguments) */
+    { "anetdll.dll#1", a_fail_0 }, { "dpCreate", a_fail_0 }, { "dpDestroy", a_ok_0 },
+    { "dpEnumTransports", a_fail_0 }, { "dpEnumSessions", a_fail_0 }, { "dpGetSessionDesc", a_fail_0 },
+    { "dpOpen", a_fail_0 }, { "dpClose", a_ok_0 }, { "dpCreatePlayer", a_fail_0 }, { "dpDestroyPlayer", a_ok_0 },
+    { "dpSetGameServer", a_fail_0 }, { "dpSetPlayerData", a_ok_0 }, { "dpGetPlayerData", a_ok_0 },
+    { "dpSend", a_dpSend }, { "dpReceive", a_dpReceive }, { "dpEnumPlayers", a_dpEnumPlayers }, { "dpEnumGroups", a_dpEnumGroups },
+    { "dpEnumGroupPlayers", a_dpEnumGroupPlayers }, { "dpCreateGroup", a_fail_0 }, { "dpAddPlayerToGroup", a_ok_0 },
+    { "dpFreeze", a_fail_0 }, { "dpGetPlayerName", a_dpGetPlayerName }, { "dp_enableDebugPrint", a_ok_0 },
 
     /* smackw32 */
     { "smackw32.dll#2", s_ret0_12 },  { "smackw32.dll#3", s_void2 },     /* SmackBufferOpen / Blit */

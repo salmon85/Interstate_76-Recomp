@@ -19,14 +19,23 @@ generated source either (the lifted C is written to the gitignored
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
-| Campaign, missions, 3D | not yet — the shell's vehicle screen (`0xC00F` / `I76_AUTO="1800:send:0xC00F:0"`) opens the BUILD AND REPAIR FORM; selecting a part crashes in `sub_010094C0` (NULL picker data); see `docs/NOTES.md` |
+| Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, with the real vehicle data (ABX LEPRECHAUN/GTA, parts, weights) |
+| 3D in-game | Both routes work: TRIP -> TRAINING (f20=2) and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4). The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at 1024x768x8, and keyboard driving controls respond (num pad arrows throttle/steer, space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md` |
+| Campaign, missions | Partial — the TRIP/TRAINING route plays the training mission (`T03.MSN`) in the cockpit, and the MELEE entry form starts its scenario. Full trip/campaign progression, mission completion and the f20=5 session start are not yet verified; see `docs/NOTES.md` |
 
 Scripted headless input for testing:
 
 ```sh
-I76_AUTO="2500:move:218:310,3000:click:218:310,5000:shot:menu.bmp" \
+I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:350" \
   ./build/i76 --game game --run --headless --watchdog 7
 ```
+
+## Known issues
+
+- During the first ~20 s of mission time (about 30 s wall-clock in headless
+  runs at ~25 fps) the opening training-mission script polls `isKeypress` and
+  locks driving input; scripted key presses sent in that window are ignored.
+- Full campaign/trip progression and mission completion are not yet verified.
 
 ## Outside CD-ROM drives
 

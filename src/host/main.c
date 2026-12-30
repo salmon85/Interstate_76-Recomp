@@ -98,6 +98,26 @@ void i76_dbg(int id, unsigned a, unsigned b, unsigned c) {
     if (id < 128 && counts[id]++ >= 200) return;
     fprintf(stderr, "[dbg] proc%d args %08X %08X %08X\n", id, a, b, c);
 }
+void i76_dbg_str(int id, const char *p) {
+    if (!getenv("I76_DBG")) return;
+    fprintf(stderr, "[dbg] proc%d str \"%.60s\"\n", id, p ? p : "(null)");
+}
+/* Bring-up knob: I76_FORCE_F20=n makes the shell exit report the mode n in the
+ * shared request block ([0x5DCEA0]) at 0x0101EB52 — to probe the game's
+ * response to each shell exit code without the real screens yet. */
+int i76_env_int(const char *name, int dflt) {
+    const char *s = getenv(name);
+    return s ? (int)strtol(s, NULL, 0) : dflt;
+}
+/* I76_FORCE_VEH=<name>: seed the request block's vehicle file base name
+ * ([0x10D2170]+0x4E) that the shell's real scenario screen fills. */
+void i76_seed_request(void) {
+    const char *v = getenv("I76_FORCE_VEH");
+    uint32_t q = MEM32(0x10D2170) + 0x4E;
+    if (!v || !MEM32(0x10D2170)) return;
+    for (int i = 0; v[i] && i < 30; i++) MEM8(q + (uint32_t)i) = (uint8_t)v[i];
+    MEM8(q + (uint32_t)strlen(v)) = 0;
+}
 static void on_proc_msg(uint32_t hwnd, uint32_t msg, uint32_t w, uint32_t l) {
     if (getenv("I76_MSGS") || (i76_verbose && msg >= 0xC000))
         fprintf(stderr, "[msg] hwnd=%X msg=%04X w=%08X l=%08X\n", hwnd, msg, w, l);
@@ -160,13 +180,18 @@ static unsigned g_last_seq;
 #define WM_RBUTTONDOWN 0x204
 #define WM_RBUTTONUP 0x205
 typedef struct { uint32_t at; int kind; int a, b; char path[256]; } astep_t;
-enum { A_MOVE = 1, A_CLICK, A_RCLICK, A_LDOWN, A_LUP, A_RDOWN, A_RUP, A_KEYDOWN, A_KEYUP, A_SHOT, A_WAIT, A_SEND };
+enum { A_MOVE = 1, A_CLICK, A_RCLICK, A_LDOWN, A_LUP, A_RDOWN, A_RUP, A_KEYDOWN, A_KEYUP, A_SHOT, A_WAIT, A_SEND, A_STAT, A_POKE };
 static astep_t g_auto[256];
 static int g_nauto, g_auto_i, g_auto_ready;
 static const struct { const char *name; uint32_t vk, scan; } g_keynames[] = {
     { "esc", 0x1B, 0x01 }, { "enter", 0x0D, 0x1C }, { "space", 0x20, 0x39 }, { "tab", 0x09, 0x0F },
     { "shift", 0x10, 0x2A }, { "ctrl", 0x11, 0x1D }, { "alt", 0x12, 0x38 },
-    { "up", 0x26, 0xC8 }, { "down", 0x28, 0xD0 }, { "left", 0x25, 0xCB }, { "right", 0x27, 0xCD },
+    { "period", 0xBE, 0x34 }, { "comma", 0xBC, 0x33 }, { "pause", 0x13, 0x45 },
+    { "delete", 0x2E, 0x53 }, { "insert", 0x2D, 0x52 },
+    { "up", 0x26, 0x48 }, { "down", 0x28, 0x50 }, { "left", 0x25, 0x4B }, { "right", 0x27, 0x4D },
+    { "kp8", 0x68, 0x48 }, { "kp2", 0x62, 0x50 }, { "kp4", 0x64, 0x4B }, { "kp6", 0x66, 0x4D },
+    { "kp7", 0x67, 0x47 }, { "kp9", 0x69, 0x49 }, { "kp1", 0x61, 0x4F }, { "kp3", 0x63, 0x51 },
+    { "kp5", 0x65, 0x4C }, { "kp0", 0x60, 0x52 }, { "kpenter", 0x0D, 0x1C },
     { "f1", 0x70, 0x3B }, { "f2", 0x71, 0x3C }, { "f3", 0x72, 0x3D }, { "f4", 0x73, 0x3E },
     { "f5", 0x74, 0x3F }, { "f6", 0x75, 0x40 }, { "f7", 0x76, 0x41 }, { "f8", 0x77, 0x42 },
     { "f9", 0x78, 0x43 }, { "f10", 0x79, 0x44 }, { "f11", 0x7A, 0x57 }, { "f12", 0x7B, 0x58 },
@@ -209,6 +234,8 @@ static void auto_parse(void) {
             if (sscanf(c2, "%i:%i:%i", &m, &wp, &lp) >= 1) auto_add((uint32_t)ms, A_SEND, (int)m, (int)wp, NULL), g_auto[g_nauto - 1].b = (int)lp;
         }
         else if (!strcmp(c1, "wait")) auto_add((uint32_t)ms, A_WAIT, 0, 0, NULL);
+        else if (!strcmp(c1, "stat") && c2) auto_add((uint32_t)ms, A_STAT, atoi(c2), 0, NULL);
+        else if (!strcmp(c1, "poke") && c2) { unsigned a, v; if (sscanf(c2, "%i:%i", &a, &v) == 2) { auto_add((uint32_t)ms, A_POKE, (int)a, 0, NULL); g_auto[g_nauto - 1].b = (int)v; } }
     }
     g_auto_ready = g_nauto > 0;
 }
@@ -242,6 +269,16 @@ static void auto_run(void) {
             break;
         }
         case A_WAIT: break;
+        case A_STAT:
+            if (MEM32(0x10CC514)) {
+                MEM32(MEM32(0x10CC514) + 0x10) = (uint32_t)s->a;
+                fprintf(stderr, "[host] stat: ui %08X status -> %d\n", MEM32(0x10CC514), s->a);
+            }
+            break;
+        case A_POKE:
+            fprintf(stderr, "[host] poke: [%08X] = %08X\n", (unsigned)s->a, (unsigned)s->b);
+            MEM32((uint32_t)s->a) = (uint32_t)s->b;
+            break;
         }
         if (i76_verbose) fprintf(stderr, "[auto] %u ms: %d (%d,%d)\n", now, s->kind, s->a, s->b);
     }
@@ -365,10 +402,86 @@ static void i76_pump(void) {
         }
         if (getenv("I76_DBG") && o && MEM32(o + 0x10) != last_st) {
             last_st = MEM32(o + 0x10); last_obj = o;
-            fprintf(stderr, "[dbg] ui obj %08X status -> %u (veh table %u, session %u/%u)\n", o, last_st,
-                    MEM32(0x10581DC), MEM32(0x10D21AC), MEM32(0x10D2194));
+            fprintf(stderr, "[dbg] ui obj %08X status -> %u (veh table %u, session %u/%u) pos %d,%d\n", o, last_st,
+                    MEM32(0x10581DC), MEM32(0x10D21AC), MEM32(0x10D2194),
+                    (int)MEM32(o + 0x2c), (int)MEM32(o + 0x30));
+        }
+        static uint32_t last_c1c, last_e534;
+        if (getenv("I76_DBG")) {
+            if (MEM32(0x504C1C) != last_c1c) {
+                last_c1c = MEM32(0x504C1C);
+                fprintf(stderr, "[dbg] 504C1C active -> %u (4FE534 %08X)\n", last_c1c, MEM32(0x4FE534));
+            }
+            if (MEM32(0x4FE534) != last_e534) {
+                last_e534 = MEM32(0x4FE534);
+                fprintf(stderr, "[dbg] 4FE534 -> %08X\n", last_e534);
+            }
+            static uint32_t last_f21cc, last_d17c;
+            if (MEM32(0x10F21CC) != last_f21cc) {
+                last_f21cc = MEM32(0x10F21CC);
+                fprintf(stderr, "[dbg] 10F21CC -> %u (1043224 %08X, 10D217C %08X)\n",
+                        last_f21cc, MEM32(0x1043224), MEM32(0x10D217C));
+            }
+            if (MEM32(0x10D217C) != last_d17c) {
+                last_d17c = MEM32(0x10D217C);
+                fprintf(stderr, "[dbg] 10D217C -> %08X\n", last_d17c);
+            }
+            static char last_p370[17], last_b29[17];
+            {
+                const char *p = (const char *)ADDR(0x5DD370);
+                char buf[17]; memcpy(buf, p, 16); buf[16] = 0;
+                if (strcmp(buf, last_p370)) {
+                    memcpy(last_p370, buf, 17);
+                    fprintf(stderr, "[dbg] 5DD370 = \"%s\"\n", buf);
+                }
+            }
+            {
+                const char *p = (const char *)ADDR(0x5DCEA9);
+                char buf[17]; memcpy(buf, p, 16); buf[16] = 0;
+                if (strcmp(buf, last_b29)) {
+                    memcpy(last_b29, buf, 17);
+                    fprintf(stderr, "[dbg] block+29 = \"%s\"\n", buf);
+                }
+            }
+            {
+                static char last[4][17];
+                static const uint32_t off[4] = { 0x0E, 0x4E, 0x5D, 0x70 };
+                for (int k = 0; k < 4; k++) {
+                    char buf[17]; memcpy(buf, (const char *)ADDR(0x5DCE80 + off[k]), 16); buf[16] = 0;
+                    if (strcmp(buf, last[k])) {
+                        memcpy(last[k], buf, 17);
+                        fprintf(stderr, "[dbg] block+%02X = \"%s\"\n", off[k], buf);
+                    }
+                }
+            }
+            static uint32_t last_101d2170;
+            if (last_101d2170 != MEM32(0x10D2170) && MEM32(0x10D2170)) {
+                last_101d2170 = MEM32(0x10D2170);
+                fprintf(stderr, "[dbg] [10D2170] = %08X\n", last_101d2170);
+            }
+            static uint32_t last_541028, last_541024, last_541064;
+            if (MEM16(0x541028) != last_541028 || MEM32(0x541024) != last_541024 || MEM16(0x541064) != last_541064) {
+                last_541028 = MEM16(0x541028); last_541024 = MEM32(0x541024); last_541064 = MEM16(0x541064);
+                fprintf(stderr, "[dbg] 541028=%04X 541024=%08X 541064=%04X 541060=%04X\n",
+                        last_541028, last_541024, last_541064, MEM16(0x541060));
+            }
         }
         (void)last_obj;
+    }
+    if (getenv("I76_WIDGETS")) {
+        static uint32_t last_t;
+        uint32_t t = MEM32(0x10520B8);
+        if (t && t != last_t) {
+            last_t = t;
+            uint32_t n = MEM32(t + 4), arr = MEM32(t + 8);
+            fprintf(stderr, "[widgets] table %08X count %u arr %08X\n", t, n, arr);
+            for (uint32_t i = 0; i < n && i < 64; i++) {
+                uint32_t p = MEM32(arr + i * 4);
+                if (!p) continue;
+                fprintf(stderr, "[widgets]  %2u id=%u rect %d,%d-%d,%d\n", i, MEM32(p),
+                        (int)MEM32(p + 8), (int)MEM32(p + 12), (int)MEM32(p + 16), (int)MEM32(p + 20));
+            }
+        }
     }
     const uint8_t *px; const uint32_t *pal; int w, h, pitch, bpp; unsigned seq;
     if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq)) return;

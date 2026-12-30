@@ -326,6 +326,98 @@ Notes on the vehicle data structures:
   u32 crc` per 100-entry directory block; `vppirna1.vcf` = a stock car
   ("Jade's Car"), `vppt01.vcf` = "Stock (Orange)" template).
 
+## The mission-start path (shell exit code in `[0x5DCEA0]`)
+
+`sub_01016A20` (the TRAINING item, menu cmd 12 at 0x01026084) sets
+`[0x10D217C] = -1`, fills the request block (`[0x10D2170]+0x5D = "a01.msn"`)
+and `block+0x29 = "vehscn.vcf"`, sets the local exit state `[esp+0x7C] = 5`,
+posts `0xC010` and unregisters itself. The `0xC010` arm (`sub_0101E0E9`):
+`[0x10D217C] > 1`? no (`-1`); `services+0x44(0)` = game `sub_00470F90`, the CD
+check — it returns **1** with the CD present (label found + CD audio start +
+`int12f01.smk` played), so the arm goes straight to `PostQuitMessage(0xC001)`.
+The alternative (`0`) is the modal "SUGAR, PUT DISC 2 IN NOW" box
+(`sub_0100BAD0`, OK/CANCEL at ~(271,259)/(367,259)) — that is the missing-CD
+path, not ours.
+
+`ShellMain`'s exit state machine (`0x0101EAC9`): if `[0x5DCEA0] == 2` it
+evaluates the local state (`== 1`: the save-bookmark path) and `sprintf`s
+`t%2.2d.msn` into the request; otherwise if `[0x10D2174] == 0` (the form is
+not active) it goes to `0x0101EB52` and **if `[0x5DCEA0]` is 0 or 1 it
+becomes 2**. It never produces 5.
+
+The game's switch at `0x004024DE`: `5` = mission start (`452D30(1)` ->
+`[0x541030]=1`, `452DB0(request)`), `2` / `4` = copy `block+0x29` to
+`0x5DD370`, `3` = copy + `401270(1)` (`[0x501818]=1`), default = nothing.
+After the shell returns, the main loop runs the init block, and the state-5
+loop (`0x40398F`) only runs the mission when `[0x541030] != 0`; otherwise it
+sits in `0x40402F` polling messages (the black screen). So a TRAINING exit
+with `[0x5DCEA0] = 2` dead-ends.
+
+**The only writer of 5** in the whole shell is `sub_01028610` (the screen
+proc that `sub_01027F20` installs, both at `0x01028662`/`0x01028C31`); those
+are reached only by the `0xC021`/`0xC024`/`0xC026` message arms, which the
+`0xC00F` BUILD AND REPAIR FORM (`sub_01003E70`) posts (0x01004345 /
+0x010051A6 / 0x010044FB). `sub_01028610` also fills the rest of the request
+block (+0x0E, +0x2E, +0x5D, +0x94 ...); the game never fills request+8/+0xC.
+So the open question remains whether the shipped TRAINING button really goes
+through the form, or whether the 2/3 exit path is the single-player one.
+
+Bring-up knob: `I76_FORCE_F20=n` (host `i76_env_int`, patch at 0x0101EB52)
+overrides the exit code the shell reports. Forced values so far:
+- `2` (natural result): game case 2 copies `vehscn.vcf`, sits black in state
+  5 (`[0x541030] == 0`).
+- `3`: case 3 -> `401270(1)` -> `_splitpath("vehscn.vcf")` ->
+  `fopen("MULTICAR.def")` (not found), then still black in state 5.
+- `5`: case 5 -> `452D30(1)` -> `452DB0(request)` -> at 0x4032DE
+  `452D40(request+8, request+0xC)` = `(0, 0)` -> `454090`, the anetdll
+  session layer. `dpEnumGroups` is called with `h=0` and its **return value
+  is ignored**: the loop waits for the callback `0x4554E0` to set
+  `[0x541060]`. With anetdll stubbed as "no transports" that never happens.
+
+### anetdll is __cdecl, and the host session shims
+
+Host bugs found on the `I76_FORCE_F20=5` path (`src/host/shims.c`):
+
+1. **anetdll exports are cdecl.** The game's own code pops the arguments
+   (`call edi; add esp, 0x18`), so the stubs must pop only the RECOMP_ICALL
+   return slot (`RET(err, 0)`), not their arguments. The old `a_fail_N`
+   stubs popped both, drifting the guest stack by ~0x10 per net call until
+   `sub_00454090` ran off the stack top (`signal 10 ... 0x10C70008`).
+2. **GetTickCount must be small.** The game's clock is a float32 of
+   seconds-since-boot (`GetTickCount() * 0.001`): with days of host uptime
+   the float's 62 ms granularity made all per-frame deltas 0 (`[0x5A7E74]`
+   frozen, `sub_00452F20`'s 5 s session timer never expired). The host now
+   answers `GetTickCount`/`timeGetTime` with ms since its own first call.
+3. The anetdll stubs now emulate a local session: `dpEnumGroups` invokes
+   the callback with a group id (1), `dpEnumPlayers`/`dpEnumGroupPlayers`
+   enumerate player id 2, `dpGetPlayerName` writes "Player", `dpReceive`
+   returns `DPERR_NOMESSAGES`. With that the session lobby proceeds:
+   `454090` returns, the 5 s timer expires, the join path (`0x4531A8`)
+   runs, and then `456100(404C40(0), ...)` is called. `404C40` does
+   `_splitpath(0x5DD370)` and returns the first 8 characters as two dwords;
+   `456100` stores that pair in the local player's slot (`454750(0, a, b, 0)`
+   -> `0x541070` slot 0, word 0 = "me") and `451180(0)` loads the vehicle
+   file from the pair (`4AD640` + `4AD6F0`, else "cannot load vehicle %s",
+   or `4572B0` -> "cannot create entity - The world is full!").
+
+`0x5DD370` is only filled for `[0x5DCEA0] == 5`: `sprintf(0x5DD370, "%s%s",
+   request+0x4E, ".vcf")` — the vehicle's file base name, which the real
+   shell scenario screen (`sub_01028610`) writes into the request
+   (`+0x0E`, `+0x2E`, `+0x4E`, `+0x5D`, `+0x94` ...). With a forced 5 but an
+   otherwise empty request the name is "" and `451180` returns 0 ->
+   `456100` faults at guest 0x40 (`fld [eax+0x40]`).
+
+Experiment: `I76_FORCE_F20=5 I76_FORCE_VEH=vppirna1` (host `i76_seed_request`
+writes the vehicle base name into `[0x10D2170]+0x4E` at the same hook) lets
+`451180` load the vehicle pair (`vppi`/`rna1`, guest `0x69707076`/`0x31616E72`)
+and the game runs on into the real mission code: next fault is in
+`sub_00417B60` at guest 0x74 (`MEM32(eax + edi*8 + 0x6C)` walk of the entity
+list, `eax=0x11049D04`, `edi=0`), from `sub_0040F1E0` <- `sub_00420D30` <-
+`sub_00412830`. The rest of the request block is still empty there, so this
+is likely a downstream symptom of the fabricated request rather than a new
+host bug; the real flow to aim for is the shell's `0xC00F` form ->
+`sub_01028610` filling the whole request and setting 5 itself.
+
 ## Host notes
 
 - Debug hooks: `i76_dbg()` (host) is called from lines that `run_lift.py`'s
@@ -338,8 +430,20 @@ Notes on the vehicle data structures:
   glue dump), `I76_SESSION` (0xC022 session shim: flag=1/screen=1),
   `I76_CALL_C80` (call the unlifted dialog `sub_01016C80` on 0xC022),
   `I76_PRE_VEH` (call `sub_010147A0`), `I76_INIT_A90`, `I76_PRE_C00F`,
-  `I76_MAKE_VEH`. `I76_AUTO` has a `send:MSG:W` op (SendMessage on the game
-  window) and `key:NAME`.
+  `I76_MAKE_VEH`, `I76_FORCE_F20` (override the shell exit code in
+  `[0x5DCEA0]` at 0x0101EB52; see the mission-start section) and
+  `I76_FORCE_VEH` (write that vehicle base name into the request block's
+  +0x4E at the same hook). `I76_AUTO` has a `send:MSG:W` op (SendMessage on
+  the game window), `key:NAME` and `stat:N` (write `[ui+0x10] = N`); env
+  `I76_WIDGETS` dumps the active screen's widget table.
+- Hooks 30-54 (silent unless `I76_DBG=1`): 30-34 the `0xC010` arm
+  (`[0x10D217C]`, the `services+0x44` CD check result, the `sub_0100BAD0`
+  dialog, the quit/post arms), 35-36 the exit machine and the TRAINING menu
+  item, 37-38 the game's `[0x5DCEA0]` switch and `sub_00470F90`'s return,
+  40-44 `sub_00452F20`'s session timer path and `sub_0049C920`'s clock,
+  48-51/54 `sub_00451180`'s player-vehicle lookup, 52-53 the session
+  callbacks and `454C10`'s `dpGetPlayerName`, 55 `sub_00417B60`'s list
+  walker.
 
 - msvcrt `fopen` of a missing file logs `[msvcrt] fopen "x" (rb): not found`
   (unconditional).
@@ -349,3 +453,483 @@ Notes on the vehicle data structures:
   (`HLE_FILETRACE=1`); the game also opens files through msvcrt.
 - `-no-pie -rdynamic` + `backtrace` in the fault handler gives host addresses
   for `addr2line -e build/i76 -f -C`.
+
+## The shell's UI screen framework (widgets, status, click dispatch)
+
+ShellMain's message loop drives every screen through one "screen proc" pointer
+in `[0x10D219C]` and one ui-object pointer in `[0x10CC514]`. The proc is called
+as `proc(ui_related, 0x10D2198, 0x10D2178, code)`:
+
+- `code == 0xC002` at the bottom of every loop iteration (the *tick* call,
+  built at `0x0101EAA5`).
+- `code == [0x1049BBC]` (initially `0xC004`) on the *command* call at
+  `0x0101EA27`. The command call only happens when `[0x10D21A0]` is 0; that
+  path is what processes widget clicks.
+
+`sub_01003E70` (the 0xC00F form proc) dispatches on the command code, then:
+
+1. `sub_01027BA0([0x10520B8], [ui+0x2c], [ui+0x30])` -> hovered widget id
+   (`-1` if none). Widget table: `[table]` = NULL, `[table+4]` = count,
+   `[table+8]` = array of pointers; each widget struct: `[+0]` = id,
+   `[+8]/[+C]` = x_lo/x_hi (strict), `[+10]/[+14]` = y_lo/y_hi.
+2. `sub_0101FB10(ui)` returns `[ui+0x10]` -- the page's *status*. It must be
+   `1` (the active page) for the switch on the widget id (0..11) to run;
+   `sub_010092D0` is the page switcher (old page -> 2, new page -> 1).
+   Sending `0xC00F` straight from the main menu leaves status 0, so every
+   click is silently dropped.
+3. The widget ids of the 0xC00F form (table dumped with `I76_WIDGETS=1`):
+   0 = left panel, 1 = PARTS selector arrows, 3 = WEAPONS panel,
+   4 = REPAIR ORDER (450-616, 48-263), 5 = PARTS panel (106-265, 353-436),
+   6 = FIELD SALVAGE (9-148, 451-468), 7 = DONE (170-309, 451-468),
+   9 = SAVE BOOKMARK (330-469, 451-468), 11 = SELECT REPAIRS.
+
+With status forced to 1 via the new `I76_AUTO` op `stat:1` (sets
+`[ui+0x10]`), clicking the Engine row's arrow (258,48) reaches the
+parts-picker path `sub_01003E70` -> `sub_0100A910` -> `sub_010094C0` and
+faults at guest 0x4: `sub_010094C0` was called with
+`arg3 = [0x10D1DBC]` = NULL, and at `0x010096B6` it does `MEM32(edi + 4)`
+(edi = arg3). `0x10D1DBC` is the shell's "current parts/vehicle list" global
+(set by the vehicle-list screens, never populated when the form is opened
+directly: `[0x10581DC]` vehicle table count is 0 and the PARTS arrow widgets
+have empty rects).
+
+ShellMain startup screen dispatch (before the message loop, `0x0101E4xx`):
+`[esp+0x7C]` is the game state passed as arg11; `strcmp(request+0x5D,
+"a01.msn") == 0` also resumes at the main menu. Otherwise `block->f20`
+selects the resume screen: 2 -> switch on `[esp+0x7C]` (2 -> C00E, 8 -> C01E,
+1 -> C008/C017/C01E); 4 -> `sub_01027C80` + C024 (`sub_01027F20` -> f20=3 +
+screen `sub_01028610`); 3 -> `sub_01027C80` + C025 (`sub_0103F830`);
+5 -> `sub_01027C80` + C025. Message table: C024 -> `0x0101E03B`,
+C025 -> `0x0101DFFA`, C026 -> `0x0101E01A`, C021 -> `0x0101DFD3`.
+
+New debug knobs: `I76_AUTO` op `stat:N` (write `[ui+0x10] = N`) and env
+`I76_WIDGETS` (dump the current widget table once whenever it changes).
+The forced-5 run with `I76_FORCE_VEH` reaches the mission frame loop
+(`0x403DDF call 40A320`) and dies in `sub_00417B60` at guest 0x74: the
+linked list at `[world+0x9CF0]` is empty (`proc55` shows the recursive walker
+entering with `a2=0x11049D00`, `a3=1`; `[0x11049D00]` == 0 -> `eax=0`,
+`MEM32(eax + edi*8 + 0x6C)` = guest 0x74) -- a downstream symptom of the
+still-empty request block.
+
+## The menu TRIP flyout, C022 (NEW TRIP) and the ShellMain state slot
+
+Main menu item TRIP (219,309) opens a flyout; the items are TRAINING (121,353),
+NEW TRIP (194,353), LOAD BOOKMARK (293,353). `sub_01025A50` (the main-menu
+screen proc) turns a click/hover on a flyout item into a message:
+`[esp+0x28] = msg` and it is posted at the end of the proc. TRAINING sets
+`[esp+0x28] = 0xC010` (calls `sub_01016A20` first); the NEW TRIP item posts
+`C022` with `wParam = 0xC00E`. Two `WM_MOUSEMOVE`s are needed over the item
+(the first only updates the hover state).
+
+C022 is handled by `sub_01016B50` (via `0x0101DF2B`), not `sub_01016A20`:
+zeroes the `0x10C5AE0` state block, sets `[0x10C5B00] = 2` (copied into
+`block->f20`), `[0x10C5AF8] = 1`, `[0x10C5AFC] = 0`; loads `vehscn.vcf`
+(`services+0x14` into `0x10581A0, 0x10478C8, 0x10C5B18`) -> 12 vehicles
+(`[0x10581DC]`), sets up the screen (`sub_01034F70`, `sub_01035250`,
+`sub_01035930`, `sub_01034E60`); writes 5 into ShellMain's state slot through
+`[0x10D2164]`; copies 16 dwords of `0x10C5AE0` into the game's block
+`[0x10C5AD8]` and copies `"vehscn.vcf"` to `block+0x29`; finally posts
+`C020` if `[0x10D21BC] != 0` else `C010` (`[0x10D21BC]` is never written in
+the shell, dump reads 0) -> the C010 arm does the CD check and
+`PostQuitMessage(0xC001)`.
+
+`[0x10D2164]` is `&arg11` of ShellMain -- the shell's *state slot* (the
+startup dispatch at `0x0101E4ED` tests it against 5 -> main menu). The exit
+machine (`0x0101EAC9`): if the WM_QUIT code is `0xC001`: `block->f20 == 2` ->
+`0x0101EAF0` (`state == 1` -> increment the trip number `[0x10D2180]` ->
+`[0x4C2160]`, `0x10C5AF8/AFC`, `sub_01017050`); `state != 1` ->
+`0x0101EB2E`: `sprintf(request+0x5D, "t%2.2d.msn", [0x4C2160])`; then
+`0x0101EB52`: `block->f20` in {0,1} -> 2, values >= 2 kept, returns 3.
+TRAINING leaves `block->f20 == 0` and `[0x10D2174] == 0` so it skips the
+sprintf (keeps `a01.msn`).
+
+After NEW TRIP: C022 -> block count 12 -> C010 -> quit -> game case 2 copies
+`vehscn.vcf` to `0x5DD370` -> state 5 idle loop (`0x40398F`: `4471E0`,
+`447D20`, `40C120`, `42DD00`, `49C920`, `44D9E0`, `49AEB0`; if
+`452d20() == 0` and `[0x504C1C] == 0` -> `0x40402F` PeekMessageA /
+DispatchMessageA pump; WM_QUIT(0x12,hwnd=0) sets `[0x5DCF98] = 1` and
+`[0x504BF4] = wParam`). In that loop `49AEB0()` is `[0x5A7CD0] != 0`
+(cleared by `49AED0`); when set the loop calls `49A070(hwnd, val)`, a modal
+pump that drains mouse (`0x200..0x209`) and key (`0x100..0x108`) messages and
+then builds an input struct at `0x5A7CD8` (via `sub_00426050`, `sub_00470D30`).
+`49AEC0` sets `[0x5A7CD0]` and is called from `0x4135F9`.
+
+Important: once ShellMain has returned, the shell's screen/window handlers no
+longer run in the game's pump (a `C00F` sent in the state-5 loop is delivered
+to the game window proc only, no screen proc change), so the shell flow has to
+complete inside one ShellMain session. Sending C017 from the main menu to
+populate the vehicle data tree crashes instead: `sub_010197C0` fault at guest
+0 (the `sub_01019A70` tree wants the vehscn data that C022 loaded, which C022
+only loads right before posting C010 to quit).
+
+## The C024 vehicle-entry screen (sub_01028610) and the WM_ACTIVATEAPP gate
+
+`I76_AUTO` `send:MSG:A:B` sends `wParam = B` (the parser stores `B` in `.b`
+and `auto_run` passes it as wParam; use `send:MSG:1:1` for wParam 1).
+
+Sending `C024` to the shell while the main menu is up runs handler
+`0x0101E03B`: `[0x10D217C] = wParam`, then `sub_01027F20` (proc18) which
+sets `[0x1051E60] = [0x1051CD0] = 0x11`, `[0x10D21A8] = 0x0102B5B0`,
+`[0x1051DC0] = 1`, calls `sub_0102A3B0`, sets `block->f20 = 3`, and (for
+`[0x10D217C] == 1` or 2..9) installs the screen proc **`sub_01028610`**
+(`block count -> 9`). With `wParam = 6` that screen draws the real
+**AUTO MELEE - DRIVER ENTRY FORM** (shots/c024b.bmp):
+
+- left: LOCAL DRIVER + RENAME (197,41), SCENARIOS list (OIL WELL WELL /
+  MONDO BURGER / SEMINOLE / PRETTY BUS / RACE NO SHOOT / TRAILER PK.
+  MADNESS; first row ~(112,115), rows every ~15 px, arrows ~(20,138)/(20,229))
+  and "Lightest car to win: ABX LEPRECHAUN";
+- right: DRIVER name, car line drawings, WEAPONS (BLOX DROPPER, SOCAL PIG),
+  PARTS (2SE12 6 CYL, STOCK, 4-WHEEL DRUM, 13IN STOCK x4), MAKE/MODEL
+  ABX LEPRECHAUN, VARIANT GTA, CONFIGURE CHASSIS (510,428);
+- bottom: ENTER AREA (290,463), CANCEL (525,463).
+
+Clicking **ENTER AREA** (290,463) posts `C010` with `wParam = 0xC024`; the
+exit machine then reports `block->f20 = 4` (proc35 `(4,0,5)`) and the game
+takes case 4 (`proc37 (4,4,0)`): copies `block+0x29` to `0x5DD370`, then
+the usual init and the state-5 idle loop.
+
+`sub_01028610`'s two `block->f20 = 5` sites are `0x01028662` (when
+`[0x10D217C]` in {6,7,8,9} and `sub_0102E3D0() == 1`) and `0x01028C31`
+(`sub_0102E487(...) != ebp`) - both followed by `[esp+0x164] = 0xC010` and
+`sub_01005680()` (the actual "start the mission" exit).
+
+The game's `WM_ACTIVATEAPP` (0x1C) handler (`0x404A2C..0x404A9C`) is what
+sets `[0x504C1C] = 1` (the "app active" gate); the headless host never
+delivers that message, so `[0x504C1C]` stays 0. `send:0x1C:1:1` after the
+shell has exited sets it (new `I76_DBG` print `504C1C active -> 1`; also
+prints `4FE534 -> ...`). With `I76_FORCE_F20=3` + that message the
+state-5 loop takes the mission branch `0x403A02`: with `[0x541030] == 0`
+it skips the anetdll session block (`0x403A33..0x403D55`: `4532C0`,
+`453AB0`, `451030`, `454E30`, ...) and runs `0x403D86` (`461C80` ->
+`463800` -> `438FD0` -> `437230` -> `458D60` -> `494E20`, ~1100 frames/s,
+still a black screen). Case 3 (`f20=3`) also calls `401270(1)` ->
+`[0x501818] = 1` -> `0x403619` gate -> `_splitpath(0x5DD370)` ->
+`451030` -> `4513c0` -> `401000` (the scenario loader). `401000` reads
+`MULTICAR.def`; when absent the game writes `game/multicar.def` itself
+(default car "Econo": valeprec.vdf / leprecn1.vtf / wauto_1a.wdf).
+
+## From the entry form to the chassis form (C024 -> CONFIGURE CHASSIS)
+
+On the C024 entry screen (after `send:0xC024:6:6`) clicking **CONFIGURE
+CHASSIS** (510,428) clears the screen proc and installs **`sub_01003E70`**
+(the C00F form proc) which now draws the real **CHASSIS CONFIGURATION
+FORM** with a vehicle filled in (shots/cc1.bmp): ABX LEPRECHAUN / GTA,
+engine `2SE12 6 CYL`, suspension STOCK, brakes 4-WHEEL DRUM, tires 13IN
+STOCK x4, weapons 50CAL MG / BLOXDROPPER / hand .45 CAL, paint BLUE,
+defense 200/200 x4, `LBS. AVAILABLE 0.0`, `total weight: 2105 LBS`, and
+the buttons **PARTS CATALOG (234,461), DONE (402,461), CANCEL (568,461)**.
+
+Its widget table (table `100F17C0`, 15 entries, `I76_WIDGETS=1`) shows the
+button mapping: id 4 = CANCEL (492-630, 450-469), id 6 = x 9-148 / 451-468
+(RENAME), id 7 = PARTS CATALOG (170-309, 451-468), id 9 = DONE
+(330-469, 451-468); ids 0..3,5,10 keep the generic panel rectangles
+(id 1/2: 106-266 x 165-182 / 182-199, id 5: 106-265 x 353-436 etc.).
+The PARTS row selector arrows (x 285-302, Engine y 65, Suspension 85,
+Brakes 105, tires 125/145/165/185) are **not** in that table: clicking
+(294,65) with the form up does nothing (status goes 1 -> 2 -> 0, no
+screen proc change, no fault) even with `stat:1`, because `sub_01027BA0`
+finds no widget there - the arrows' hit zones must come from another
+table/mechanism.
+
+Clicking **PARTS CATALOG** (234,461) swaps to the parts-catalog screen
+proc `sub_01025910` with the real item database (engines, suspension,
+specials, weapons, tires, brakes; shots/cc4.bmp). Clicking **DONE**
+(402,461) on the chassis form posts `C024` with `wParam = 0xC017` ->
+`sub_01027F20` -> back to the entry form (`sub_01028610`).
+
+## Entering the mission: f20=5, the case-5 session start and the 456100 crash
+
+`sub_01028610` only promotes `block->f20 = 5` on the **command call**
+(arg4 == 0xC004) and only when `[0x10D217C]` is 6..9 and
+`sub_0102E3D0()` returns 1. `sub_0102E3D0()` returns 1 iff
+**`[0x10F21CC] == 3`** (the entry-form comm state machine, normally driven
+by `sub_0102FCD8`). The C024 handler sets `[0x10D217C]` to 1, not to the
+wParam, so the promotion never happens on the raw C024 flow.
+
+Working bring-up recipe (new `I76_AUTO` op `poke:ADDR:VAL`, hex ok):
+
+    I76_DBG=1 I76_AUTO="3000:send:0xC024:6:6,5000:poke:0x10D217C:6,5200:poke:0x10F21CC:3" \
+      ./build/i76 --game game --run --headless --watchdog 15
+
+- 3.0 s: C024 (wParam 6) -> entry form screen proc `sub_01028610`.
+- 5.0 s: `[0x10D217C] = 6` -> next command call enters the `{6..9}` arm
+  (proc15 logs `sub_0102E3D0` call site, block pointer + f20).
+- 5.2 s: `[0x10F21CC] = 3` -> next command call: `sub_0102E3D0() == 1` ->
+  proc16: `block->f20 = 5` -> `C010` posted -> shell exit -> proc37
+  `(5,5,0)`: the game takes **case 5** of `sub_004022E0`
+  (`452D30(1)` session start, `452DB0(request)`, sprintf trip/msn name).
+- Game then: `[ddraw] SetDisplayMode(640x480x8)` + new primary surface,
+  `screen proc -> 0`, then the mission frame loop runs the session block
+  (`proc43/44/40/42` = the `49C920`/`4510xx` tick hooks, ~800 ticks).
+- Then **`fault: signal 11 at guest 0x40` in `sub_00456100`**
+  (`0x00456166 fld qword [eax+0x40]`, eax = 0): `451180(playerid)` returned
+  0. `451180` starts `454800(ebp)` which scans the player-slot table
+  `0x541070..0x5414F0` (16 slots, stride 0x48) for `MEM16(slot+0) ==
+  playerid` and returns the 64-bit "vehicle sent" record at `0x541090+i*0x48`;
+  the arg is `454E30(...)`'s return and `[0x541064]`/`[0x541028]` are 0
+  (proc54 `0 0 0`, proc53 `0 0 0`, proc48 `0 0 0`).
+  The 0x541070 slots are only filled by the anetdll "player joined" handlers
+  (`0x454251`, `0x4543B0`, ...) fed by `dpReceive`; our anetdll stub always
+  answers `DPERR_NOMESSAGES`, so the table stays empty -> `454800` = 0 -> the
+  0x4512F1 error path "Interstate '76 cannot load vehicle \"\"" (0x4F5948,
+  vehicle name buffer at `esp+0x10` is empty; new `i76_dbg_str` prints it).
+  **Next step is synthesizing the local anetdll session messages**
+  (DPMSG_ADDPLAYER / vehicle-sent) instead of returning DPERR_NOMESSAGES.
+
+Debug additions this session: `poke:ADDR:VAL` op; `i76_dbg_str(id, ptr)`;
+`I76_DBG` watchers for `[0x504C1C]` (app active), `[0x4FE534]`,
+`[0x10F21CC]` and `[0x10D217C]`; hook 49 also prints the vehicle-name
+string.  `--frames N --shot F --watchdog S` gives a shot at mission time
+when the auto ops can no longer fire (after the shell exits the game's
+own loop stops calling the host pump).
+
+## WORKING: entry form -> scenario select -> ENTER AREA -> 3D cockpit
+
+The natural flow from the C024 entry screen reaches real in-game 3D
+rendering.  Recipe (shots/sc3x.bmp, shots/sc4.bmp):
+
+    I76_AUTO="3000:send:0xC024:6:6,\
+      10000:move:112:115,10200:click:112:115,\
+      12000:move:290:463,12200:click:290:463" \
+      ./build/i76 --game game --run --watchdog 25 --frames 900 --shot shots/sc4.bmp
+
+(The old recipe also had a 5th step `13000:send:0x1C:1:1`; that is no
+longer needed — see the WM_ACTIVATEAPP note below.)
+
+1. 3.0 s `C024` wParam 6 -> entry form screen `sub_01028610`.
+2. The SCENARIOS list is populated asynchronously (still "NO GAMES
+   FOUND" at 5 s, filled by ~8 s).  Click the first scenario row
+   (112,115) -> the form writes the chosen scenario path into the
+   request block, `block+0x29 = "vehscn.vcf"` (0x5DCEA9, watcher
+   `block+29`).
+3. Click ENTER AREA (290,463) -> C010 wParam 0xC024 -> exit with
+   `block->f20 = 4` -> game case 4 copies `block+0x29` ->
+   `0x5DD370 = "vehscn.vcf"` (watcher `5DD370`), then init and the
+   state-5 loop.
+4. Send WM_ACTIVATEAPP `send:0x1C:1:1` -> `[0x504C1C] = 1` -> the
+   state-5 loop takes the mission branch `0x403A02` and the game enters
+   the 3D loop: `[ddraw] SetDisplayMode(640x480x8)` (x2, new primary
+   surface), ~29-60 fps (frame counter starts), 0x403D86 chain
+   (`461C80`/`463800`/`438FD0`/`437230`/`458D60`), `49C920` tick hooks
+   43/44/40/42, watchdog lands in `47F850`/`480B30` etc.  The screen
+   shows the desert road world, then the **in-game cockpit**: 50 CAL MG
+   2000 / BLOXDROPPER 0000, green radar, damage panel (WHEEL/ENGINE/
+   SUSP./BRAKES), gear lever N, P R N D 2 1, blue hood with white
+   stripe.
+
+Note: the poke-f20=5 route (`poke:0x10D217C:6` + `poke:0x10F21CC:3`)
+enters game **case 5** (452D30(1) session start) but then crashes in
+`sub_00456100`: `454750` stores the 8-char vehicle name from
+`sub_00404C40` (the filename part of `0x5DD370`) into the player slot
+`0x541070`; with the vehicle name field `block+0x4E` empty the sprintf
+`"%s%s"` (0x4C2250) gives `".vcf"` -> `454800` = 0 -> `"cannot load
+vehicle"` -> `fld [eax+0x40]` fault.  With `I76_FORCE_F20=5
+I76_FORCE_VEH=vppirna1` the name becomes `vppirna1.vcf`, 454800 finds
+the slot (`proc48`), `451180` proceeds into `4572B0` (entity create)
+and then `409850` (one of the 0x54A188 post-create hooks) calls
+`4927B0` which faults at `MEM16(eax + ecx*2)` (eax = 0 from the tile
+table `0x644380`) because the world/map data for the scenario is not
+loaded (the scenario was never selected, `block+0x29` empty).  The
+natural flow above avoids all of that.
+
+New `I76_DBG` watchers: `5DD370` (scenario/vehicle path string),
+`block+29` (`0x5DCEA9`), `541028`/`541024`/`541064`/`541060` (player id,
+session handle) and `proc56` (args of `sub_00456100`, the 8-byte name).
+
+### Black screen after ENTER AREA: WM_ACTIVATEAPP was never delivered
+
+The game's WndProc keeps `[0x504C1C]` ("app active") from WM_ACTIVATEAPP
+(0x1C, wParam != 0 -> 1, 0 -> the `0x404ABA` deactivate branch + 0).  The
+state-5 loop only takes the mission branch `0x403A02` when `[0x504C1C]`
+!= 0; with 0 the game just idles in `sub_004471E0` / `sub_00447D20`
+(~171 frames, confirms the shell-exit path) and the screen stays solid
+black.
+
+The HLE never delivered 0x1C: `hle_create_window` (user32.c ~line 417)
+set `g_active = hwnd` for a WS_VISIBLE top-level window without sending
+the message, and the later `ShowWindow(hwnd, 9)` sees `g_active == hwnd`
+and skips its own activation block.  Fixed in `user32.c`
+(hle_create_window now sends WM_ACTIVATEAPP / WM_NCACTIVATE /
+WM_ACTIVATE 1 to the newly active window), and `screen.c` now also turns
+SDL_WINDOWEVENT_FOCUS_GAINED/LOST (plus a first-focus check in
+hle_screen_pump) into a posted WM_ACTIVATEAPP, so a real windowed run
+gets it back after alt-tab.  With the fix `[0x504C1C]` is 1 from the
+start: the 3D flow works in headless and windowed runs with the recipe
+above, and the scripted `send:0x1C:1:1` step is unnecessary.
+
+Side note: the old TRIP/TRAINING click route (f20=2, never finished)
+now also enters the mission branch and faults in `sub_00417B60` at
+guest 0x74 (empty list at `world+0x9CF0`); before the fix it only
+idled black there.  The TRAINING/trip route still needs its own
+scenario data.
+
+## TRAINING click route (f20=2) after the WM_ACTIVATEAPP fix: crash in sub_00417B60
+
+With [0x504C1C]=1 from boot the old TRIP/TRAINING click route
+(`I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:350"`)
+now enters the mission frame branch (was: black idle):
+proc37 `(2,2,0)`, `0x5DD370 = "vehscn.vcf"`, then proc43/44 ticks and
+~18 proc55 calls, then `fault: signal 11 at guest 0x74 in sub_00417B60`.
+
+Stack: `sub_00402B30` (frame loop, line 9597 = after `L_00403DD5`) ->
+`40A320(0x5DCEC0)` -> `4149F0` -> `414670` -> `412CE0` -> `412830` ->
+`420D30(entity)` -> `40F1E0(world)` -> `417B60(&local, world+0x9CF0, 1)`:
+`eax = MEM32(esi)` is 0 (empty binary tree) and the walker dereferences
+`[eax + edi*8 + 0x6C]` (edi=1 -> guest 0x74).
+
+- The world object is allocated/zeroed by `sub_00415640` (0xA9D8 bytes,
+  `+0x9CF0` and `+0x9CF4` tree roots = 0; the only other writer
+  `sub_0040C1A0` also just zeroes them).
+- `40F1E0` fills the `world+0x9CF0` tree with `417A10` (tree insert,
+  compare `40ED60`) while walking `[world+0xA0]` / `[world+0x88]` (stride
+  12 array at `edx+0x54`); with nothing inserted it still calls the
+  `417B60` walker -> crash.
+- proc11 (hook at `0x40E97A`, in `sub_0040E900` - the pool allocator
+  `[0x5DD778]`, nodes of 0x20 bytes at 0x5DD7E0 linked list) fires 130
+  times in TRAINING and 0 times in the working MELEE flow: the TRAINING
+  path spawns objects (`sub_0040E900` id at +4, coords at +0x20...) that
+  never make it into the world tree.
+
+Block layout note: the shell's request pointer `[0x10D2170]` is a stack
+buffer (observed `0x104FF78C`), not the game's `0x5DCE80` block; the two
+are synced by the game (block+0x20 = f20 at 0x5DCEA0, block+0x29 =
+`0x5DCEA9` gets "vehscn.vcf").  New `I76_DBG` watchers print block+0E /
++4E / +5D / +70 strings and `[0x10D2170]` (block+0x4E in the *game* block
+holds a small int 1..3, not a string).
+
+### New hook 57 (0x417A13, tree insert) and what 417B60 really is
+
+`sub_00417A10` is a binary-tree INSERT (arg1=node, arg2=&tree root, arg3=index;
+compare `sub_0040ED60`), `sub_00417B60` is the matching POP/EXTRACT: it reads
+`[esi]` (root), then `[root + edi*8 + 0x6C]`, and on the empty-child path
+does `[esi] = [node + edi*8 + 0x70]` and returns 1 - so each call removes one
+node and re-roots the tree. With an already-empty tree (`[esi]==0`) it
+dereferences `0 + edi*8 + 0x6C` (edi=1 -> guest 0x74).
+
+In the TRAINING run hook 57 shows 50 inserts from the node pool
+(`0x5DD800`, `0x5DD880`, ... stride 0x80) into BOTH roots
+`world+0x9CF0` (index 1) and `world+0x9CF4` (index 0), e.g.
+`proc57 args 11019D00 005DD800 00000001`.  Then hook 55 (the pops) walks
+them (`11019D00`, `5DD9F4`, `5DDAF4`, `5DDB74` ...) and after the last pop
+the tree at `0x11019D00` is empty -> the next `417B60(&local, world+0x9CF0, 1)`
+at `0x40F445` faults.  The caller then tests `[esi] == 0` only *after*
+the pop (`0x40F44F je 0x40F741`), so the loop depends on the tree never
+being popped while empty - i.e. somewhere in `sub_0040F1E0` (the
+scenario/entity setup: spawn loop with `sub_0040EAF0` up to 0x64
+iterations, `417B10(esi, node)` at 0x40F604, the insert loops, then the
+pop loops) the spawn/consume balance is off for the TRAINING request.
+
+Hook 57 added in run_lift.py: 0x00417A13 -> `i76_dbg(57, tree, node, idx)`.
+
+### TRAINING crash, narrowed: 417B60 is an in-order iterator, and 40F1E0 runs twice
+
+`sub_00417B60(out, tree, idx)` is NOT a pop but a coroutine-style in-order
+walk over a threaded tree: children at `node + idx*8 + 0x6C/0x70`, per-node
+visit state at `node + idx*4 + 0x64` (0 -> set 2 -> set 1 -> call
+`sub_00417510(tree, idx, 1, 0)`).  It returns 1 with `*out = node` for each
+yield and 0 when the walk finishes; `*tree` is re-rooted only in the
+"no left child" case.  `sub_00417A10` inserts the same node into two
+trees at once (`world+0x9CF0` with idx 1 and `world+0x9CF4` with idx 0).
+
+Hooks 58/59/60/61/62 (0x40F445 exit-test, 0x40F730 loop test, 0x40F719
+pop setup) show what actually happens in TRAINING:
+
+- first entry of `sub_0040F1E0(world)`: `[world+0x9CF4] == 0`, so it
+  computes the spawn counts, inserts 25 pool nodes (0x5DD800..0x5DDB80,
+  stride 0x80) into both trees, then walks the 9CF0 tree through 7
+  yields (proc58 + proc59 x7, edi = 0..6) - each yield processes the
+  node, spawns (`40EAF0`), re-inserts into both trees.  The walk ends with
+  `*[world+0x9CF0] == 0` (proc61 eax=0 edi=7) and returns.
+- the 9CF4 tree is NEVER drained (no 417B60 call with idx=0 ever
+  happens, and nothing in the game writes `world+0x9CF4` except the two
+  zeroing init functions).  So on the next `sub_0040F1E0` call the
+  `cmp MEM32(ebx+0x9CF4), 0 / jne 0x40F42D` check at 0x40F229 skips the
+  rebuild and jumps straight to `417B60(&local, world+0x9CF0, 1)` with
+  `*[world+0x9CF0] == 0` -> guest 0x74 fault at 0x40F445.
+
+So the missing piece is whoever is meant to drain / reset the idx-0
+(0x9CF4) tree between two `40F1E0` calls (417B60 idx=0 or 417510), or the
+condition that is supposed to stop `sub_0040F1E0` from being called a
+second time (called per frame via 402B30 -> 40A320 -> 4149F0 -> 414670
+-> 412CE0 -> 412830 -> 420D30 -> 40F1E0).
+
+### 40F1E0 geometry + keyboard mapping files
+
+- Nodes yielded from the `world+0x9CF0` tree carry a grid cell at `[node]`
+  and `[node+4]`: the 8 yields are (50,50) (40,50) (30,50) (50,40) (30,40)
+  (50,30) (40,30) (30,30) - a 3x3 grid (step 10) around (40,40)
+  (hooks 63/64 at 0x40F45B / 0x40F752).
+- Squared-distance test uses constants from `I76.EXE` .rdata:
+  `0x4BC700` = 121.0f (11^2) and `0x4BC6E0` = 5.0 (double).
+- `sub_00420D30(entity)` (the only caller of `40F1E0`): `world =
+  [[entity+0x70]+0x108]`, `ebp = 467440(entity)`; if `40AD40(entity) != 0`:
+  if `[entity+0x6C] == 9` special case, else `ret = 40F1E0(world, &local,
+  ebp+0xA4)`, `[world+0x84] = ret`; `ret == 1` -> `40AD80(entity)` else
+  `40AD80(0)`.  So the entity keeps calling 40F1E0 every frame until it
+  returns 1 - and 40F1E0 is not re-entrant (the 0x9CF4 tree stays built).
+- Keyboard bindings: `game/GAMEKEY.DEF` and `game/GAMEKEY.MAP` are the
+  text keyboard-mapping files (F1..F12 preset views, `TOGGLE_REARVIEW`,
+  PAUSE, SELF_DESTRUCT, debug keys); driving keys are not in them or in
+  `game/giddi/*.CPC` (those are only menu controls / custom device cfg).
+
+## TRAINING works: msvcrt floor() ABI, zeroed HeapAlloc, and the input pipeline
+
+### msvcrt floor() / _isnan() are cdecl (fixed the TRAINING 417B60 crash)
+
+MSVCRT `floor` is cdecl: the double argument is on the guest stack at
+`[esp+4]` (8 bytes) and the result is returned on the x87 stack (the caller
+then calls `_ftol` at `0x4BA090`). `_isnan` likewise reads its double from
+the guest stack and returns an int in `eax`. The host shims were reading and
+writing `g_stp[0]` instead. `floor` is used by the scenario spawn/grid math
+(`sub_0040EAF0` at `0x40EB03`/`0x40EB20`, and `0x40C221..0x40C2D1`): with the
+wrong argument the spawned grid nodes and coordinates were wrong, which
+surfaced as the duplicate `40F1E0` call / empty-tree crash at `417B60` on the
+TRAINING (f20=2) route. With `m_floor` reading the stack double and pushing
+its result (`fp_push_ring(floor(x), 0)`), and `m_isnan` reading the stack
+double, TRAINING enters the mission, renders the 1024x768x8 cockpit and
+keeps running. (The earlier 417B60 analysis above was the symptom, not a
+missing tree drain.)
+
+### HeapAlloc must be zeroed (intermittent timer hang)
+
+The `.map` animation objects allocated by `sub_0044A3A6` (`HeapAlloc` 0x34)
+read `+0x14` (interval) and `+0x18` (flags) without initialising them,
+relying on fresh Windows heap blocks being zero. A recycled guest block with
+stale data can set the flags bit and start a zero-interval timer that spins
+forever in `sub_0044B2D0`/`sub_0049C8C0`. The host overrides `HeapAlloc`
+(`k_HeapAlloc_zero` in `src/host/shims.c`) to always zero the allocation;
+with that the mission loop runs >1000 frames without hanging.
+
+### Driving input pipeline and the opening mission script
+
+Both mission routes — TRIP/TRAINING (f20=2) and the AUTO MELEE entry form
+(f20=4) — reach the cockpit and take driving input once the opening mission
+script finishes. The keyboard path to the car controls:
+
+- WndProc (`sub_0044E920`, `sub_0044EAB0`) records raw key bits in
+  `0x6092D0` using the lParam scan code (bit index = scan-1 for non-extended
+  keys; extended scans remap through `0x4F50A0`). Device key lists are at
+  `0x4F4CA8`: index 71 = `UpArrow` (numpad 8, scan 0x48 with ext=0),
+  index 94 = `GreyUpArrow` (arrow cluster, extended scan remapped to 0x5F).
+- `sub_0044E670` copies the raw bits into the per-device buffer at
+  `0x536658` (keyboard is device 1). Binding records are at
+  `0x53AE88 + i*0x70`: `throttle_up` (index 2) tests term
+  `{0x536660, 0x80, 0}` and writes `0x5367D0`, which `sub_0044F1C0` reads
+  into the vehicle control state (throttle ramp at `0x53EB5C`).
+- Holding `kp8` (host AUTO `keydown:kp8`, vk 0x68 scan 0x48) sets
+  `0x5367D0=1`, ramps `0x53EB5C` from 0 to 3.0 (`0x40400000`), shifts the
+  gear E -> 1 and accelerates the car; `kp4` steers left and `space` fires.
+  `I76_AUTO` now uses the real PS/2 scan codes for `up/down/left/right` and
+  adds keypad names `kp8/kp2/kp4/kp6/kp7/kp9/kp1/kp3/kp5/kp0/kpenter` plus
+  `period`, `comma`, `pause`, `delete`, `insert`.
+- The opening `T03.MSN` script polls `isKeypress` (script command 0x52,
+  handler 0x3E = `sub_0044DE40`). `44DE40` sets `MEM32(0x53681C)=1`, which
+  makes `sub_0044D9E0` skip device polling/binding evaluation and
+  `sub_0044DEC0` return early, so driving is intentionally locked during
+  the intro. The intro script contexts poll at pcs `0x10F49300`/`0x10F49930`
+  for roughly the first 12 s of mission time, then at `0x10F493D0` through
+  the `timeGreater(10, 15)` wait (~12-20 s), and finish around mission time
+  20 s (~30 s wall-clock at the headless ~25 fps). `0x53681C` then clears to
+  0 and normal input processing runs; the mission clock `0x5A7E14` advances
+  normally. Scripted key tests timed before that window see no effect.
