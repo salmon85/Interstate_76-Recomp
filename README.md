@@ -19,9 +19,9 @@ generated source either (the lifted C is written to the gitignored
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
-| Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), and the BUILD AND REPAIR FORM, with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
+| Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), BUILD AND REPAIR FORM, and Save/Load Bookmark screens (save writes `savegame.dir` / `save*.cmp`; load restores the saved inventory/salvage state), with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
 | 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at 1024x768x8, and keyboard driving controls respond (num pad arrows throttle/steer, space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md` |
-| Campaign, missions | Working loop — TRIP -> NEW TRIP plays the T01 trip mission; mission success returns to the shell; after T01 the post-mission CAR / VAN INVENTORY + FIELD SALVAGE screen accepts salvage, opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02). Full 16-trip campaign completion, save/load bookmarks and the f20=5 session start are not yet verified; see `docs/NOTES.md` |
+| Campaign, missions | Working loop — TRIP -> NEW TRIP plays the T01 trip mission; mission success returns to the shell; after T01 the post-mission CAR / VAN INVENTORY + FIELD SALVAGE screen accepts salvage, opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02). Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Full 16-trip campaign completion and the f20=5 session start are not yet verified; see `docs/NOTES.md` |
 
 Scripted headless input for testing:
 
@@ -35,8 +35,8 @@ I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:
 - During the first ~20-25 s of mission time (about 30 s wall-clock in
   headless runs at ~25 fps) the opening mission script polls `isKeypress` and
   locks driving input; scripted key presses sent in that window are ignored.
-- Full campaign completion through all trips, save/load bookmarks and the
-  f20=5 session start are not yet verified.
+- Full campaign completion through all trips and the f20=5 session start are
+  not yet verified.
 
 ## Outside CD-ROM drives
 

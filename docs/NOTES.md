@@ -1026,3 +1026,41 @@ mission enters its 3D intro.
 - `I76_CTX=1` dumps the active context chain every 60 flipped frames (pc,
   code base, condition flag, v1..v4) plus mission time, state and callback
   queue head.
+
+## Save / Load bookmarks work
+
+The BUILD AND REPAIR FORM's SAVE BOOKMARK button (558,459) calls the shell's
+Save Bookmark screen (`sub_010145F0` -> modal `sub_010147A0`): the Joe's
+Fish Shack slip with an editable scene name field (default "SCENE 2." for the
+current trip), selection arrows/list, SAVE (328-366,417-434) and CANCEL
+(391-449,417-434) buttons. The text field is edited in a modal loop, so in
+scripted headless input the first click on SAVE leaves the field/loop and a
+second click activates SAVE. A successful save calls `sub_01032F80`, which
+writes `savegame.dir` (64 bytes) and a `saveNNN.cmp` file (4804 bytes for one
+slot, e.g. `save000.cmp`) into the game folder (the missing `user.rpr`
+repair record is handled with base data). The cleaned test artifacts are not
+kept in the tree.
+
+Full `I76_AUTO` recipe from main menu through T01 -> salvage -> BRF ->
+SAVE BOOKMARK (two SAVE clicks):
+
+    I76_AUTO="2500:move:218:310,3000:click:218:310,\
+      4200:move:194:353,4700:click:194:353,\
+      33000:poke:0x5244E4:1,33200:poke:0x5244E0:0,\
+      39000:move:400:461,39500:click:400:461,\
+      41500:move:397:258,42000:click:397:258,\
+      47000:move:558:459,47500:click:558:459,\
+      51000:move:345:427,51500:click:345:427,54000:click:345:427"
+
+Main menu TRIP -> LOAD BOOKMARK (293,353) opens screen 11
+(`sub_01012FE0`); `sub_01033020` reads `savegame.dir` and lists the saved
+"SCENE 2." entry (no longer "NO GAMES AVAILABLE"). Clicking the row
+(250,193) and LOAD (345,427) reads `save000.cmp` and re-enters the
+post-mission CAR / VAN INVENTORY + FIELD SALVAGE screen with the saved
+inventory and salvage contents. Load recipe (requires the save files from
+the recipe above):
+
+    I76_AUTO="2500:move:218:310,3000:click:218:310,\
+      4200:move:293:353,4700:click:293:353,\
+      7000:move:250:193,7200:click:250:193,\
+      8000:move:345:427,8200:click:345:427"
