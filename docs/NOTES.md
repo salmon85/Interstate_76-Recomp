@@ -115,6 +115,20 @@ the missing link.
 
 ### After the msvcrt scanf fix (i76.zix parses)
 
+**strncpy fix (the other half):** `m_strncpy` was `memmove(d, s, n)` — no stop at
+the terminator and no zero padding. `sub_0046FFC0(name)` does
+`strncpy(buf, name, 16); _strlwr(buf)` and then bsearches the pack db on all
+16 bytes, so the key tail was stack junk and the lookup failed whenever the
+stack slot was dirty (the shell's own call path), while the host probe path
+happened to have zeros there. With `m_strncpy` doing real strncpy, the shell's
+`services+0x14(0x10581A0, "vppa01.vcf", 0)` call returns success and the block
+really fills: **count 12** (`vppa01.vcf`), names populated, `sub_01035250`
+gets past the `sub_010337B0` lookups. Next crash is a game-side one:
+`sub_00448940` (strncpy with arg 0x00B2302D as the source) from
+`sub_004A45C0(1)` <- `sub_00463120` <- `sub_00461B80` <- `sub_00402B30` —
+the sound/music start during the front end, right after the shell screen
+change (a new, later problem).
+
 `do_scanf` wrote numeric conversions to the vararg slot instead of the pointer
 the slot held (`MEM32(args) = v` instead of `MEM32(MEM32(args)) = v`), so the
 count of `i76.zix` was never stored and `sub_004B23E0` parsed 0 files; also

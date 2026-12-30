@@ -333,6 +333,11 @@ static void i76_pump(void) {
             last_work = MEM32(0x10CC4F8);
             fprintf(stderr, "[dbg] working vehicle count -> %u\n", last_work);
         }
+        static uint32_t last_blk;
+        if (getenv("I76_DBG") && MEM32(0x10581DC) != last_blk) {
+            last_blk = MEM32(0x10581DC);
+            fprintf(stderr, "[dbg] block count -> %u\n", last_blk);
+        }
         if (getenv("I76_DBG") && o && MEM32(o + 0x10) != last_st) {
             last_st = MEM32(o + 0x10); last_obj = o;
             fprintf(stderr, "[dbg] ui obj %08X status -> %u (veh table %u, session %u/%u)\n", o, last_st,

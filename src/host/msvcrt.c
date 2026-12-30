@@ -168,7 +168,8 @@ static void m_strtok(void) {
     CRET(p ? hle_va(p) : 0);
 }
 static void m_strncpy(void) { char *d = G(A32(0)); const char *s = G(A32(1)); size_t n = A32(2);
-    if (d && s) memmove(d, s, n); CRET(d ? hle_va(d) : 0); }
+    if (d && s) { size_t i = 0; for (; i < n && s[i]; i++) d[i] = s[i]; for (; i < n; i++) d[i] = 0; }
+    CRET(d ? hle_va(d) : 0); }
 static void m_memmove(void) { char *d = G(A32(0)); const char *s = G(A32(1)); size_t n = A32(2);
     if (d && s) memmove(d, s, n); CRET(d ? hle_va(d) : 0); }
 static void m_strncmp(void) { CRET(strncmp(G(A32(0)), G(A32(1)), A32(2))); }
