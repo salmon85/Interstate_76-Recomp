@@ -252,6 +252,17 @@ void i76_auto_tick(void) {
 }
 static void i76_pump(void) {
     hle_screen_pump();
+    { static uint32_t last_cea0, last_541030; static int ww;
+      if (getenv("I76_WALK")) {
+        uint32_t v = MEM32(0x5DCEA0), s = MEM32(0x541030);
+        if (!ww) { ww = 1; last_cea0 = v; last_541030 = s; }
+        else if (v != last_cea0 || s != last_541030) {
+            fprintf(stderr, "[watch] tick %ld: 5DCEA0 %08X->%08X 541030 %08X->%08X (cur %08X, import %s)\n",
+                    g_frames, last_cea0, v, last_541030, s, g_cur_func, g_cur_import ? g_cur_import : "-");
+            last_cea0 = v; last_541030 = s;
+        }
+      }
+    }
     static int did_a90;
     if (!did_a90 && getenv("I76_INIT_A90") && MEM32(0x1058198) && g_frames >= 1) {
         did_a90 = 1;
