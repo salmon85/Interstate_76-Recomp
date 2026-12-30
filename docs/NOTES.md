@@ -137,6 +137,19 @@ to it is empty — the remaining unknown is the fields `sub_004B41E0` wants.
 the message handlers, so the real init is: game -> shell 0xC01E
 (`sub_01002750`, per-language `vehscn.vcf`) or the name dialog.
 
+`sub_01016A20` (the TRAINING menu item handler) is the direct caller for the
+crash: it resets the language to 0, calls
+`services+0x14(0x10581A0, "vppa01.vcf")` (the training vehicle template, in
+I76.ZIX/I76.ZFS), then `sub_01034F70`, then `sub_01035250("addon\\vehscn.vcf")`
+which does the lookups in the still-empty block and faults, then would write
+`addon\\vehscn.vsf` and start mission `a01.msn`. So TRAINING segfaults because
+that service call returns 0. Game-side `sub_004B58A0` bails at 0x4B58CE when
+`sub_004AD8C0(arg2)` is 0, and `sub_004AD8C0` -> `sub_004B41E0` returns 1 only
+for the literal name `"null"` (`_strnicmp(p,"null",4)`) or when its database
+lookup (`sub_0046FFC0`/`sub_0046FEE0`/`sub_004B3DB0` on `"0x500328"`) finds a
+record; with `"vppirna1.vcf"`/`"vppa01.vcf"` it returned 0 without opening any
+file. That database lookup is where to dig next.
+
 ### Other things learned
 
 - Clicking LOAD BOOKMARK (285,350) works: the menu sets session=1 / screen=11
