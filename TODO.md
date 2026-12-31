@@ -41,3 +41,5 @@
 - [x] Verify real-window modal click, keypad driving, mouse/Space firing, TRAINING and T01->salvage save->T02 at 20/60/120 FPS
 - [x] Interpolate script/cutscene cameras (wrap FSM camera action calls and extra camera update) so cars in in-engine cutscenes move smoothly
 - [x] Fix B weapon-zoom crash on widescreen modes by mapping replaced mode bmask names to the shipped bmask800.msk
+- [x] Fix the remaining B zoom crash: enlarge the renderer draw-record arena and transformed-vertex pools x16 with the 1500 m far clip
+- [x] Draw the CB poetry hand-with-radio sprite in the 3D cockpit as well as the stock 2D dash overlay

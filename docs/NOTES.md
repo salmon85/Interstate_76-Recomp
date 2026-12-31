@@ -1538,5 +1538,29 @@ missing. The widescreen mode table replaced the stock 1600x1200 / 1280x1024
 indices (whose `bmask160.msk` / `bmask128.msk` are not in the GOG archive),
 so B crashed on 1920x1080 and 1920x1200. `patch_resolution_table` now points
 all replaced widescreen indices at the shipped `bmask800.msk`; the mask
-builder scales it to the active display size. Verified B zoom at 1920x1080
-(and 1920x1200) with the mask visible and no fault, and at 640x480 unchanged.
+builder scales it to the active display size.
+
+With the mask lookup fixed, B zoom in T01 still crashed in the terrain
+renderer (`sub_00491A30`, corrupt leaf-list pointer) or in file lookup: the
+1500 m far clip and x8 terrain LOD were added without enlarging the renderer's
+draw-record arena (0x40000 bytes at 0x402F98) and transformed-vertex buffer
+(0x1a5e0 bytes at 0x402F9D, split 0xd2f0 at 0x402FC5; two 0x80000 pools at
+0x402FCA/0x402FCF). The 8x binocular zoom overflows those pools and corrupts
+memory. `i76_fixups` now multiplies all five pool constants by 16 in the same
+step as the far clip (4 MB arena, 1.6 MB vertex buffer, 8 MB pools), as the
+far-clip patch requires. Verified B zoom in T01 at 1920x1080 (mask visible,
+toggle off, no fault), plus the T01 -> salvage save -> salvage/BRF -> T02
+flow; 640x480 zoom is unchanged.
+
+### CB poetry hand-with-radio in the 3D cockpit
+
+Pressing C runs the CB "poetry" routine (`sub_0049C4A0` queues the GDSGC /
+POSTA voice lines and the CB queue toggles the hand animation flag
+`0x54A414`, loading `zcbh3101`/`zcbh3102` hand-with-radio frames through
+`sub_00459DA0`). Stock draws the 2D hand sprite only as part of the 2D dash
+instrument overlay (`sub_0045BE20` at 0x45C314), so it appears after F1
+switches from the 3D cockpit to the 2D dash. The 3D cockpit now also draws
+the same bottom-centred hand sprite over the 3D view while the player's CB
+line is active (`i76_poetry_hand_3d`, called from both render paths after
+the 3D flush; the 2D dash still draws its own copy). Verified the hand
+animation in both the 3D cockpit and 2D dash when pressing C in T01.

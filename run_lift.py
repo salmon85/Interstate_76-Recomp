@@ -141,6 +141,8 @@ PATCHES = {
         0x0049726F: '{ extern void i76_display_on_config_load(void); i76_display_on_config_load(); }',
         # --- frame-rate independence / 20 Hz physics & AI parity ---
         0x004039B8: '{ i76_engine_frame_after(); }',
+        0x00401F01: '{ i76_poetry_hand_3d(esi); }',
+        0x004021C8: '{ i76_poetry_hand_3d(esi); }',
         0x0046384C: '{ i76_engine_set_far(1); }',
         0x0046384E: '{ i76_engine_set_far(0); }',
         0x00463800: '{ i76_tick_pre(MEM32(esp + 8u)); }',
@@ -419,6 +421,20 @@ def i76_fixups(body):
                         '_flag_b = (uint32_t)i76_clutter_table_end();')
     body = body.replace('if (TEST_Z(_flag_a, _flag_b)) goto L_004917B0; /* 0x004912F8',
                         'if (TEST_Z(_flag_a, _flag_b) || i76_terrain_vertex_over()) goto L_004917B0; /* 0x004912F8')
+    # The 1500 m far clip and x8 terrain LOD need the renderer's draw-record
+    # arena (512 KB) and transformed-vertex buffer (0x1a5e0, split 0xd2f0)
+    # enlarged 16x in the same step; otherwise the binocular zoom overflows
+    # them and corrupts the terrain leaf list (crash in 0x491a30 / file load).
+    body = body.replace('PUSH32(esp, 0x00040000u); /* 0x00402F98:',
+                        'PUSH32(esp, 0x00400000u); /* 0x00402F98:')
+    body = body.replace('PUSH32(esp, 0x0001A5E0u); /* 0x00402F9D:',
+                        'PUSH32(esp, 0x001A5E00u); /* 0x00402F9D:')
+    body = body.replace('_flag_b = (uint32_t)(0xD2F0u);\n    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);\n    eax = eax + 0xD2F0u; /* 0x00402FC5:',
+                        '_flag_b = (uint32_t)(0x0D2F00u);\n    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);\n    eax = eax + 0x0D2F00u; /* 0x00402FC5:')
+    body = body.replace('PUSH32(esp, 0x00080000u); /* 0x00402FCA:',
+                        'PUSH32(esp, 0x00800000u); /* 0x00402FCA:')
+    body = body.replace('PUSH32(esp, 0x00080000u); /* 0x00402FCF:',
+                        'PUSH32(esp, 0x00800000u); /* 0x00402FCF:')
     return body
 
 
@@ -658,6 +674,7 @@ def main():
                 'void i76_render_pre(void); void i76_render_post(void);\n'
                 'void i76_cam_pre(void); void i76_cam_post(void);\n'
                 'int i76_cam_swap_in(void); void i76_cam_swap_out(int);\n'
+                'void i76_poetry_hand_3d(uint32_t);\n'
                 'int i76_tick20(void); int i76_tickai(void);\n'
                 'float i76_rate_cloud_u(void); float i76_rate_cloud_v(void);\n'
                 'float i76_rate_cam(void); float i76_rate_zoom(void);\n'

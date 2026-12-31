@@ -860,3 +860,29 @@ float i76_hud_inv_k(void) {
     }
     return g_hud_inv_k;
 }
+
+/* The CB "poetry" animation (zcbh3101/3102 hand with radio) is part of the
+ * 2D instrument overlay, which stock draws only in the 2D dash view (F1
+ * again).  Draw the same bottom-centred sprite over the 3D cockpit while
+ * the player's CB line is active, so pressing C lifts the hand there too. */
+void i76_poetry_hand_3d(uint32_t camera) {
+    engine_init();
+    if (!camera) return;
+    if (!MEM8(0x654B88u)) return;        /* 2D dash overlay draws it itself */
+    if (MEM32(0x54AC68u)) return;        /* GOSTPIT overlay path draws it */
+    if (!MEM32(0x4C2724u) || MEM32(0x4C2728u) != 0u) return;
+    if (!MEM32(0x54A2E4u)) return;       /* animation not active */
+    uint32_t disp = MEM32(camera + 0x3Cu);
+    if (!disp) return;
+    uint32_t rect = disp + 0x1Cu;
+    int W = (int)MEM32(rect + 8u) - (int)MEM32(rect) + 1;
+    int H = (int)MEM32(rect + 12u) - (int)MEM32(rect + 4u) + 1;
+    if (W <= 0 || H <= 0) return;
+    int iw = (int)MEM32(0x54ABF8u);
+    int ih = (int)((int32_t)(MEM32(0x54ABFCu) << 3) >> 3);
+    if (iw <= 0 || ih <= 0 || iw > W || ih > H) return;
+    uint32_t x = (uint32_t)((W >> 1) - (iw >> 1));
+    uint32_t y = (uint32_t)(H - ih);
+    uint32_t a[7] = { camera, 0x0054ABF8u, x, y, 0u, 0u, 5u };
+    hle_call_guest(0x0045B450u, 7, a);
+}
