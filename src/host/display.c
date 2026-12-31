@@ -244,7 +244,7 @@ static void cfg_write_guest(void) {
 /* Update our bytes in I76PLYR.DEF immediately (in-game Done); keep the rest
  * of the file untouched. If it does not exist yet, seed it from the EXE's
  * 0x60-byte config copy. */
-static void cfg_file_persist(void) {
+static void cfg_file_persist_fields(int all) {
     if (!g_cfg_path[0]) return;
     unsigned char b[0x60];
     FILE *f = fopen(g_cfg_path, "rb");
@@ -256,14 +256,18 @@ static void cfg_file_persist(void) {
     b[0x56] = (uint8_t)g_fullscreen;
     b[0x57] = 0x5A;
     b[0x5D] = 0xA5;
-    b[0x5E] = (uint8_t)(0xA0u | (uint32_t)(g_api & 0x0F));
-    b[0x5F] = (uint8_t)(0x50u | (uint32_t)(g_fps_idx & 0x0F));
+    if (all) {
+        b[0x5E] = (uint8_t)(0xA0u | (uint32_t)(g_api & 0x0F));
+        b[0x5F] = (uint8_t)(0x50u | (uint32_t)(g_fps_idx & 0x0F));
+    }
     f = fopen(g_cfg_path, "wb");
     if (f) {
         fwrite(b, 1, sizeof b, f);
         fclose(f);
     }
 }
+static void cfg_file_persist(void) { cfg_file_persist_fields(1); }
+static void cfg_file_persist_fullscreen(void) { cfg_file_persist_fields(0); }
 
 static void fs_apply(int on) {
     int prev = g_fullscreen;
@@ -274,7 +278,10 @@ static void fs_apply(int on) {
     MEM8(EXE_FS) = (uint8_t)g_fullscreen;
     MEM8(EXE_FS_MAG) = 0x5A;
     MEM8(EXE_FS_MAG2) = 0xA5;
-    if (g_fullscreen != prev) fprintf(stderr, "[display] fullscreen %s\n", g_fullscreen ? "on" : "off");
+    if (g_fullscreen != prev) {
+        fprintf(stderr, "[display] fullscreen %s\n", g_fullscreen ? "on" : "off");
+        cfg_file_persist_fullscreen();
+    }
     int cur = 0;
     hle_screen_settings(NULL, &cur);
     if (cur != g_fullscreen) hle_screen_fullscreen(g_fullscreen);

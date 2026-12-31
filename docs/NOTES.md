@@ -1354,6 +1354,30 @@ restoring the previous window state, and 1500 m terrain view at 1920x1080
 the same 1920x1080 TRAINING view shows the high-detail terrain/road strips
 across the distant hills with ~50 fps unchanged.
 
+### Fullscreen persistence and terrain-file truncation fixes
+
+- `fs_apply()` now patches `I76PLYR.DEF` bytes `0x56/0x57/0x5D` immediately
+  whenever the live fullscreen state changes (menu toggle or F11/host
+  toggle), leaving the API/FPS bytes untouched.  The shell does not save the
+  config on a plain EXIT, so this makes F11 toggles and any menu toggle
+  survive a restart even without a separate Done; Cancel still restores the
+  previous value and rewrites it.
+- `game/another.sat` is a temporary copy of the mission `.TER` heightmap
+  (`sub_004939D0` copies it with `CopyFileA`, then `sub_00471400` maps it
+  read-only; `sub_00493150` unmaps/deletes it at mission end).  Reproducing
+  the reported `signal 7 at guest 0x10F99208` in `sub_00493550` showed the
+  cause: truncating `another.sat` while it is mapped makes the next height
+  sample SIGBUS (the crash stack is the `sub_00440740` height-grid caller,
+  first corner sample, with `_ftol` as the last import).  win32hle's
+  `CopyFileA` opened the destination with `O_TRUNC`, so a second game
+  instance or any reload of the shared file truncated the inode a running
+  mission still had mapped.  `src/host/shims.c` now overrides `CopyFileA`
+  with a temp-file + atomic `rename()` copy: existing mappings keep the old
+  inode valid, and a failed copy never leaves a truncated destination.
+  Verified concurrent T01 instances (the earlier instance's mapping shows
+  `another.sat (deleted)` and keeps running), T01 map open, and the copied
+  `another.sat` matches `MISS8/T01.TER` byte-for-byte.
+
 ### Opening movies (Smacker cutscenes)
 
 The game plays `CUTSCENE/INTROF01.SMK` at launch from `sub_0049A070` (called

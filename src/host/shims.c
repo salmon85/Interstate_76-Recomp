@@ -10,9 +10,13 @@
  *  - smackw32.dll (RAD Smacker video): answered by smack.c.
  *  - the WINMM aux device: none.
  */
+#include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "win32hle.h"
 #include "i76.h"
@@ -107,6 +111,70 @@ static void k_GetTickCount_rel(void) {
     RET(now - g_tick0, 0);
 }
 static void k_HeapCompact(void) { RET(0, 2); }
+/* CopyFileA by temp file + rename.  The game copies each mission's .TER file
+ * to the shared "another.sat" and maps that file; truncating the destination
+ * in place while any instance still has the old inode mapped raises SIGBUS
+ * on the next terrain sample.  Replacing the path atomically leaves existing
+ * mappings of the old inode valid, and a failed copy never leaves a truncated
+ * destination behind. */
+static void k_CopyFileA(void) {                         /* (src, dst, failIfExists) */
+    const char *src = ASTR(0), *dst = ASTR(1);
+    char a[1024], b[1024], tmp[1200];
+    int ok = 0;
+    if (!src || !dst || !*src || !*dst) {
+        hle_set_last_error(2);                          /* ERROR_FILE_NOT_FOUND */
+        RET(0, 3);
+    }
+    hle_host_path(src, a, sizeof a);
+    int dst_exists = hle_host_path(dst, b, sizeof b);
+    hle_host_path_for_write(dst, b, sizeof b, 0);
+    if (A32(2) && dst_exists) {
+        hle_set_last_error(80);                         /* ERROR_FILE_EXISTS */
+        RET(0, 3);
+    }
+    int in = open(a, O_RDONLY | O_CLOEXEC);
+    if (in < 0) {
+        hle_set_last_error(2);
+        RET(0, 3);
+    }
+    snprintf(tmp, sizeof tmp, "%s.i76tmp.%ld", b, (long)getpid());
+    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (out < 0) {
+        close(in);
+        hle_set_last_error(5);                          /* ERROR_ACCESS_DENIED */
+        RET(0, 3);
+    }
+    ok = 1;
+    char buf[65536];
+    for (;;) {
+        ssize_t r = read(in, buf, sizeof buf);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            ok = 0;
+            break;
+        }
+        if (r == 0) break;
+        ssize_t off = 0;
+        while (off < r) {
+            ssize_t w = write(out, buf + off, (size_t)(r - off));
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                ok = 0;
+                break;
+            }
+            if (w == 0) { ok = 0; break; }
+            off += w;
+        }
+        if (!ok) break;
+    }
+    if (close(out) != 0) ok = 0;
+    close(in);
+    if (ok && rename(tmp, b) != 0) ok = 0;
+    if (!ok) unlink(tmp);
+    if (ok) hle_path_changed();
+    else hle_set_last_error(5);
+    RET((uint32_t)ok, 3);
+}
 /* The game's .map animation objects (44A3A6) read +0x14 (rate) and +0x18
  * (flags) right after HeapAlloc(h, 0, 0x34) without initialising them, so
  * they rely on fresh heap blocks being zero. A recycled block with stale data
@@ -227,7 +295,7 @@ const win32hle_shim i76_shims[] = {
     { "DisableThreadLibraryCalls", k_DisableThreadLibraryCalls },
     { "GetLogicalDrives", k_GetLogicalDrives }, { "GetDriveTypeA", k_GetDriveTypeA },
     { "GetVolumeInformationA", k_GetVolumeInformationA },
-    { "HeapCompact", k_HeapCompact }, { "GetKeyboardType", u_GetKeyboardType },
+    { "HeapCompact", k_HeapCompact }, { "CopyFileA", k_CopyFileA }, { "GetKeyboardType", u_GetKeyboardType },
     { "LoadCursorFromFileA", u_LoadCursorFromFileA },
     { "GdiFlush", g_GdiFlush }, { "SetMapperFlags", g_SetMapperFlags },
     { "SetDIBitsToDevice", g_SetDIBitsToDevice }, { "GetTextExtentExPointA", g_GetTextExtentExPointA },

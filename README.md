@@ -42,7 +42,8 @@ through `1920x1080`, `1920x1200`, `1600x900`, `1280x720`, `1280x800`,
 `ADVANCED` row opens a second page with `GRAPHICS API` (`software`, `opengl`,
 `vulkan`, plus `direct3d` on Windows), `FPS LIMIT` (`20`, `30`, `60`, `120`,
 `165`, `200`) and `BACK`; changes apply live and Done saves them in
-`I76PLYR.DEF`. The API selects the SDL renderer backend and the FPS limit
+`I76PLYR.DEF` (the Fullscreen On/Off state and F11 toggle also persist
+immediately). The API selects the SDL renderer backend and the FPS limit
 paces frames; the default is `opengl` at 60 FPS, and an unavailable backend
 falls back to OpenGL/software. The Far Visibility Range far clip is
 extended from 600 m to 1500 m and the Terrain Detail radius from 120 m to

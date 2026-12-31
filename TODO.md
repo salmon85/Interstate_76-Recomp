@@ -3,6 +3,7 @@
 - [x] Fix msvcrt `floor()` / `_isnan()` cdecl stack-argument ABI (TRAINING crash fixed, cockpit renders)
 - [x] Fix intermittent mission timer hang via zeroed `HeapAlloc` override
 - [x] Correct arrow scan codes and add keypad key names in `I76_AUTO`
+- [x] Supply real PS/2 scan codes for letter/digit keys in `I76_AUTO` (so scripted `key:m` opens the map)
 - [x] Verify TRIP/TRAINING (A01, f20=2) renders cockpit and drives (throttle/steer/fire)
 - [x] Verify AUTO MELEE entry-form (f20=4) flow still works after relift
 - [x] Verify TRIP -> NEW TRIP starts the T01 campaign mission and renders/drives
@@ -28,4 +29,6 @@
 - [x] Fix in-game Graphic Detail missing row labels after inserting Fullscreen; add Advanced page with Graphics API (software/opengl/vulkan; direct3d Windows-only) and FPS Limit (20/30/60/120/165/200), persist and apply live
 - [x] Reduce distant terrain LOD pop-in and draw road/offroad textures at range: raise Terrain Detail radius to 2500 m (covers the 1500 m far clip)
 - [x] Play opening intro (and credits) cutscenes at launch with a self-contained Smacker decoder (video, palette, packed audio), with Esc/click skip and I76_SKIP_MOVIES test switch
+- [x] Fix T01 map crash (SIGBUS in `sub_00493550` height sampler) by making `CopyFileA` atomic so `another.sat` is never truncated under a live mapping
+- [x] Persist Fullscreen On/Off changes (including F11) immediately in `I76PLYR.DEF` while preserving API/FPS bytes
 - [ ] Implement MULTI MELEE / f20=5 network-session path

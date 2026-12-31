@@ -226,10 +226,20 @@ static const struct { const char *name; uint32_t vk, scan; } g_keynames[] = {
     { "f9", 0x78, 0x43 }, { "f10", 0x79, 0x44 }, { "f11", 0x7A, 0x57 }, { "f12", 0x7B, 0x58 },
 };
 static int key_lookup(const char *n, uint32_t *vk, uint32_t *scan) {
+    static const uint8_t letter_scan[26] = {
+        0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,
+        0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,0x15,0x2C
+    };
+    static const uint8_t digit_scan[10] = { 0x0B,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A };
     for (size_t i = 0; i < sizeof g_keynames / sizeof *g_keynames; i++)
         if (!strcmp(n, g_keynames[i].name)) { *vk = g_keynames[i].vk; *scan = g_keynames[i].scan; return 1; }
-    if (n[0] && !n[1] && n[0] >= 'a' && n[0] <= 'z') { *vk = (uint32_t)(n[0] - 'a' + 'A'); *scan = 0; return 1; }
-    if (n[0] && !n[1] && n[0] >= '0' && n[0] <= '9') { *vk = (uint32_t)n[0]; *scan = 0; return 1; }
+    if (n[0] && !n[1] && ((n[0] >= 'a' && n[0] <= 'z') || (n[0] >= 'A' && n[0] <= 'Z'))) {
+        int c = (n[0] | 0x20) - 'a';
+        *vk = (uint32_t)(c + 'A'); *scan = letter_scan[c]; return 1;
+    }
+    if (n[0] && !n[1] && n[0] >= '0' && n[0] <= '9') {
+        *vk = (uint32_t)n[0]; *scan = digit_scan[n[0] - '0']; return 1;
+    }
     return 0;
 }
 static void auto_add(uint32_t at, int kind, int a, int b, const char *path) {
