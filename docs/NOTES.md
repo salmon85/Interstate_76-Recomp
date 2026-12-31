@@ -1316,3 +1316,34 @@ mirror shows distant terrain and scenery instead of a short 100 m band.
   (two 1920x1080 mode sets) pass, as do Save/Load Bookmark and the existing
   controls.  Test-generated `I76PLYR.DEF`, save files and runtime artifacts
   were removed afterwards.
+
+### Fullscreen option
+
+The Graphic Detail menu in both the shell and the in-game Esc menu now has a
+`FULLSCREEN` row (On/Off).  It toggles the host SDL window fullscreen
+immediately via `hle_screen_fullscreen()` and is saved in the unused tail of
+`I76PLYR.DEF`: byte `0x56` is the flag (`0` windowed, `1` fullscreen), `0x57`
+is magic `0x5A`, and `0x5D` is magic `0xA5`; old files without the magic
+default to windowed.  The shell and EXE config copies (`0x10477B6/7/BD` and
+`0x654B96/97/9D`) are kept in sync by `pump_fullscreen()` in
+`src/host/display.c`, which also picks up F11 / host toggles.  The shell menu
+chain is rebuilt by the host with the extra row inserted at the blank visual
+row 3; the EXE form row table is relocated with a new row id 3 whose handler
+(`0x00496210`) delegates to `i76_fullscreen_row()`.  Cancel/Esc restores the
+previous state; Done persists it.
+
+### Extended terrain visibility and detail distance
+
+- Far visibility far clip: the world sets `0x4C271C` to 600 m; the projection
+  setup at `0x004059DE` is patched to call host `i76_extend_far_clip()`, which
+  raises the Far clip to 1500 m.  Near visibility keeps its 150 m clip.
+  Distant terrain ridges and mountains stay visible much further away instead
+  of popping in at 600 m.
+- Terrain Detail pass (`sub_0045C380`, gated by `0x654B82`) had a hard-coded
+  120 m view-depth cutoff at `0x4BE0D0`; `i76_display_setup()` raises this
+  constant to 600 m so the high-detail terrain strips render further out.
+
+Verified: Fullscreen On/Off from shell and in-game Graphic Detail, persistence
+across restart (`I76PLYR.DEF` byte `0x56` = `01`, magic `5A`/`A5`), Esc cancel
+restoring the previous window state, and 1500 m terrain view at 1920x1080
+(~50 fps headless in TRAINING).

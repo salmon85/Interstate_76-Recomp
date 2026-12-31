@@ -134,6 +134,161 @@ static void patch_presets(int idx) {
     }
 }
 
+/* Fullscreen option, persisted in the unused player-def bytes 0x56/0x57/0x5D.
+ * 0x56/0x57 live in the shell's copy (0x10477B6/7) and the EXE's copy
+ * (0x654B96/7); 0x5D is the second magic byte (0x10477BD / 0x654B9D). */
+#define SHELL_FS      0x10477B6u
+#define SHELL_FS_MAG  0x10477B7u
+#define SHELL_FS_BACK 0x10477B9u
+#define SHELL_FS_MAG2 0x10477BDu
+#define EXE_FS        0x654B96u
+#define EXE_FS_MAG    0x654B97u
+#define EXE_FS_MAG2   0x654B9Du
+#define EXE_FS_BACK   0x654BF6u
+
+#define SHELL_MENU_TEMPLATE 0x1057388u
+#define SHELL_WIDGET_SZ     0x2Cu
+#define SHELL_WIDGETS       27u
+#define EXE_FORM            0x4FCB38u
+#define EXE_FORM_ROWS       0x4FC7B0u
+#define EXE_ROW_SZ          0x3Cu
+#define EXE_ROWS            15u
+
+static int g_fullscreen;
+static uint32_t g_shell_chain, g_shell_label, g_shell_values, g_shell_off, g_shell_on;
+static uint32_t g_exe_rows, g_exe_label, g_exe_values, g_exe_off, g_exe_on;
+
+static void fs_apply(int on) {
+    int prev = g_fullscreen;
+    g_fullscreen = on ? 1 : 0;
+    MEM8(SHELL_FS) = (uint8_t)g_fullscreen;
+    MEM8(SHELL_FS_MAG) = 0x5A;
+    MEM8(SHELL_FS_MAG2) = 0xA5;
+    MEM8(EXE_FS) = (uint8_t)g_fullscreen;
+    MEM8(EXE_FS_MAG) = 0x5A;
+    MEM8(EXE_FS_MAG2) = 0xA5;
+    if (g_fullscreen != prev) fprintf(stderr, "[display] fullscreen %s\n", g_fullscreen ? "on" : "off");
+    int cur = 0;
+    hle_screen_settings(NULL, &cur);
+    if (cur != g_fullscreen) hle_screen_fullscreen(g_fullscreen);
+}
+
+/* Build the shell Graphic Detail widget chain with a Fullscreen row inserted
+ * at the blank visual row 3 (y = 164), then return its guest address. */
+uint32_t i76_shell_menu_build(void) {
+    uint32_t src = SHELL_MENU_TEMPLATE, dst = g_shell_chain;
+    uint32_t font = MEM32(src + 0x14u);
+    memcpy(hle_ptr(dst), hle_ptr(src), 4u * SHELL_WIDGET_SZ);
+    uint32_t w = dst + 4u * SHELL_WIDGET_SZ;
+    uint32_t v = w + SHELL_WIDGET_SZ;
+    memset(hle_ptr(w), 0, 2u * SHELL_WIDGET_SZ);
+    MEM32(w + 0x00u) = 200u; MEM32(w + 0x04u) = 164u;
+    MEM32(w + 0x08u) = 0xFFFFFFFFu; MEM32(w + 0x0Cu) = 0xFFFFFFFFu;
+    MEM32(w + 0x14u) = font; MEM32(w + 0x1Cu) = 0x01012CF0u; MEM32(w + 0x24u) = g_shell_label;
+    MEM32(v + 0x00u) = 397u; MEM32(v + 0x04u) = 164u;
+    MEM32(v + 0x08u) = 0xFFFFFFFFu; MEM32(v + 0x0Cu) = 0xFFFFFFFFu;
+    MEM32(v + 0x14u) = font;
+    MEM32(v + 0x1Cu) = 0x01011EC0u; MEM32(v + 0x20u) = 0x01011F70u;
+    MEM32(v + 0x24u) = g_shell_values; MEM32(v + 0x28u) = SHELL_FS;
+    memcpy(hle_ptr(dst + 6u * SHELL_WIDGET_SZ),
+           hle_ptr(src + 4u * SHELL_WIDGET_SZ),
+           (SHELL_WIDGETS - 4u) * SHELL_WIDGET_SZ);
+    uint32_t term = dst + (SHELL_WIDGETS + 2u) * SHELL_WIDGET_SZ;
+    memset(hle_ptr(term), 0, SHELL_WIDGET_SZ);
+    MEM32(term) = 0xFFFFFFFFu;
+    return dst;
+}
+
+uint32_t i76_shell_menu_chain(void) { return g_shell_chain; }
+
+/* EXE Graphic Detail row id 3 ("Fullscreen") handler, called from the
+ * patched Clouds row handler 0x496210. */
+int i76_fullscreen_row(unsigned row, unsigned action) {
+    switch (action) {
+    case 6:                                 /* form open: read live state */
+        MEM32(row + 0x18u) = (uint32_t)g_fullscreen;
+        MEM8(EXE_FS_BACK) = (uint8_t)g_fullscreen;
+        break;
+    case 7:                                 /* value changed: apply live */
+        fs_apply((int)(MEM32(row + 0x18u) & 1u));
+        break;
+    case 8:                                 /* Done: commit/apply */
+        MEM8(EXE_FS_BACK) = (uint8_t)g_fullscreen;
+        fs_apply(g_fullscreen);
+        break;
+    case 9: {                               /* Cancel: restore backup */
+        int val = MEM8(EXE_FS_BACK) & 1;
+        MEM32(row + 0x18u) = (uint32_t)val;
+        fs_apply(val);
+        break;
+    }
+    }
+    return 1;
+}
+
+/* Called at the end of the EXE's config load (sub_004970F0). */
+void i76_display_on_config_load(void) {
+    unsigned char v = MEM8(EXE_FS), m1 = MEM8(EXE_FS_MAG), m2 = MEM8(EXE_FS_MAG2);
+    int val = g_fullscreen;
+    if (m1 == 0x5A && m2 == 0xA5 && v <= 1) val = v & 1;
+    fs_apply(val);
+}
+
+static void setup_fullscreen_menus(void) {
+    /* shell chain copy + strings/value array */
+    g_shell_chain = hle_va(hle_alloc(30u * SHELL_WIDGET_SZ));
+    g_shell_label = hle_guest_strdup("Fullscreen");
+    g_shell_off = hle_guest_strdup("Off");
+    g_shell_on = hle_guest_strdup("On");
+    g_shell_values = hle_va(hle_alloc(8u));
+    MEM32(g_shell_values) = g_shell_off;
+    MEM32(g_shell_values + 4u) = g_shell_on;
+
+    /* EXE row table copy with the Fullscreen row inserted before id 4 */
+    g_exe_rows = hle_va(hle_alloc((EXE_ROWS + 1u) * EXE_ROW_SZ));
+    g_exe_label = hle_guest_strdup("Fullscreen");
+    g_exe_off = hle_guest_strdup("Off");
+    g_exe_on = hle_guest_strdup("On");
+    g_exe_values = hle_va(hle_alloc(8u));
+    MEM32(g_exe_values) = g_exe_off;
+    MEM32(g_exe_values + 4u) = g_exe_on;
+    uint32_t old = EXE_FORM_ROWS, nw = g_exe_rows;
+    memcpy(hle_ptr(nw), hle_ptr(old), 2u * EXE_ROW_SZ);
+    uint32_t row = nw + 2u * EXE_ROW_SZ;
+    memset(hle_ptr(row), 0, EXE_ROW_SZ);
+    MEM32(row + 0x00u) = 0x8u;
+    MEM32(row + 0x04u) = g_exe_label;
+    MEM32(row + 0x08u) = 0x00496210u;
+    MEM32(row + 0x0Cu) = 3u;
+    MEM32(row + 0x10u) = 2u;
+    MEM32(row + 0x14u) = g_exe_values;
+    memcpy(hle_ptr(nw + 3u * EXE_ROW_SZ), hle_ptr(old + 2u * EXE_ROW_SZ),
+           (EXE_ROWS - 2u) * EXE_ROW_SZ);
+    MEM32(EXE_FORM + 0x18u) = nw;
+    MEM32(EXE_FORM + 0x1Cu) = EXE_ROWS + 1u;
+}
+
+static void pump_fullscreen(void) {
+    int cur = 0;
+    hle_screen_settings(NULL, &cur);
+    int vsh = -1, vex = -1;
+    if (MEM8(SHELL_FS_MAG) == 0x5A && MEM8(SHELL_FS_MAG2) == 0xA5)
+        vsh = MEM8(SHELL_FS) & 1;
+    if (MEM8(EXE_FS_MAG) == 0x5A && MEM8(EXE_FS_MAG2) == 0xA5)
+        vex = MEM8(EXE_FS) & 1;
+    int want = g_fullscreen;
+    if (vsh >= 0 && vsh != g_fullscreen) want = vsh;
+    else if (vsh < 0 && vex >= 0 && vex != g_fullscreen) want = vex;
+    else if (cur != g_fullscreen) want = cur;     /* F11 / host toggle */
+    if (want != g_fullscreen) fs_apply(want);
+    else {
+        MEM8(SHELL_FS) = (uint8_t)g_fullscreen;
+        MEM8(SHELL_FS_MAG) = 0x5A; MEM8(SHELL_FS_MAG2) = 0xA5;
+        MEM8(EXE_FS) = (uint8_t)g_fullscreen;
+        MEM8(EXE_FS_MAG) = 0x5A; MEM8(EXE_FS_MAG2) = 0xA5;
+    }
+}
+
 void i76_display_setup(const char *game_dir) {
     int dw = 0, dh = 0;
     if (!hle_screen_desktop(&dw, &dh)) dw = dh = 0;
@@ -148,25 +303,48 @@ void i76_display_setup(const char *game_dir) {
     snprintf(path, sizeof path, "%s/I76PLYR.DEF", game_dir ? game_dir : "game");
     int has_cfg = access(path, R_OK) == 0;
     g_initial_idx = idx;
+    g_fullscreen = 0;
+    int cur_fs = 0;
+    hle_screen_settings(NULL, &cur_fs);
     if (has_cfg) {
         FILE *f = fopen(path, "rb");
         if (f) {
-            unsigned char b[0x41];
-            if (fread(b, 1, sizeof b, f) == sizeof b && b[0x40] >= 1 && b[0x40] <= 7)
-                g_initial_idx = b[0x40];
+            unsigned char b[0x60];
+            size_t n = fread(b, 1, sizeof b, f);
             fclose(f);
+            if (n == sizeof b) {
+                if (b[0x40] >= 1 && b[0x40] <= 7) g_initial_idx = b[0x40];
+                if (b[0x57] == 0x5A && b[0x5D] == 0xA5 && b[0x56] <= 1)
+                    g_fullscreen = b[0x56] & 1;
+            }
         }
     }
+    if (cur_fs) g_fullscreen = 1;           /* --fullscreen CLI override */
     patch_resolution_table();
     patch_hud_tables();
     patch_presets(idx);
-    fprintf(stderr, "[display] desktop %dx%d, default mode %d (%dx%d, render %dx%d, %s), I76PLYR.DEF %s\n",
+    /* Terrain Detail pass (sub_0045C380): 120 m detail radius -> 600 m. */
+    MEM32(0x4BE0D0u) = fbits(600.0f);
+    setup_fullscreen_menus();
+    fs_apply(g_fullscreen);
+    fprintf(stderr, "[display] desktop %dx%d, default mode %d (%dx%d, render %dx%d, %s), fullscreen %s, I76PLYR.DEF %s\n",
             dw, dh, idx, g_modes[idx].w, g_modes[idx].h, g_modes[idx].rw, g_modes[idx].rh,
-            g_modes[idx].label, has_cfg ? "present (keeping saved settings)" : "absent (first start: high defaults)");
+            g_modes[idx].label, g_fullscreen ? "on" : "off",
+            has_cfg ? "present (keeping saved settings)" : "absent (first start: high defaults)");
     i76_display_update_aspect();
 }
 
+/* Far visibility range: original world far clip is 600 m; extend it so
+ * terrain/mountains stay visible further away. */
+uint32_t i76_extend_far_clip(uint32_t bits) {
+    float f;
+    memcpy(&f, &bits, 4);
+    if (f > 0.0f && f < 1500.0f) return fbits(1500.0f);
+    return bits;
+}
+
 void i76_display_update_aspect(void) {
+    pump_fullscreen();
     int idx = cur_index();
     double D = (double)g_modes[idx].rw / (double)g_modes[idx].rh;
     float cst = (float)(4.0 / D);

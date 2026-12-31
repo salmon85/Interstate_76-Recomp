@@ -128,9 +128,26 @@ PATCHES = {
         0x004075A6: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x40060A92u); }',
         # Rear-view mirror: 100 m far clip -> 1000 m so it shows the same world.
         0x0044553C: 'MEM32(esp) = 0x447A0000u;',
+        # Terrain visibility: extend the Far visibility far clip beyond 600 m.
+        0x004059DE: '{ extern uint32_t i76_extend_far_clip(uint32_t); eax = i76_extend_far_clip(eax); }',
+        # Fullscreen option in Graphic Detail: row id 3 delegates to the host.
+        0x00496210: '{ if (MEM32(esp + 0x4) && MEM32(MEM32(esp + 0x4) + 0xC) == 3) { extern int i76_fullscreen_row(unsigned, unsigned); eax = (uint32_t)i76_fullscreen_row(MEM32(esp + 0x4), MEM32(esp + 0x8)); RECOMP_FLAGS_OUT(); esp += 4; { RECOMP_REGS_OUT(); return; } } }',
+        # Validate/sync the fullscreen flag after I76PLYR.DEF is loaded.
+        0x0049726F: '{ extern void i76_display_on_config_load(void); i76_display_on_config_load(); }',
     },
     'shell': {
         0x010248BB: '{ extern void i76_sync_wheel_records(void); i76_sync_wheel_records(); }',
+        # Persist fullscreen flag/magic in I76PLYR.DEF bytes 0x56/0x57/0x5D.
+        0x01017004: '{ MEM8(0x10477B6) = MEM8(esp + 0x6E); MEM8(0x10477B7) = MEM8(esp + 0x6F); MEM8(0x10477BD) = MEM8(esp + 0x75); }',
+        0x010170B4: '{ MEM8(esp + 0x66) = MEM8(0x10477B6); MEM8(esp + 0x67) = MEM8(0x10477B7); MEM8(esp + 0x6D) = MEM8(0x10477BD); }',
+        # Graphic Detail form open: back up fullscreen; Cancel restores it.
+        0x01011FE1: '{ MEM8(0x10477B9) = MEM8(0x10477B6); }',
+        0x01012E31: '{ MEM8(0x10477B6) = MEM8(0x10477B9); }',
+        # Route the menu widget chain through the host copy with the Fullscreen row.
+        0x01012CC5: '{ extern uint32_t i76_shell_menu_build(void); MEM32(esp) = i76_shell_menu_build(); }',
+        0x01012DE9: '{ extern uint32_t i76_shell_menu_chain(void); MEM32(esp) = i76_shell_menu_chain(); }',
+        0x01012E0F: '{ extern uint32_t i76_shell_menu_chain(void); MEM32(esp) = i76_shell_menu_chain(); }',
+        0x01012F17: '{ extern uint32_t i76_shell_menu_chain(void); MEM32(esp) = i76_shell_menu_chain(); }',
         0x01001800: _DBG % 1,
         0x0102D650: _DBG % 2,
         0x01007310: _DBG % 3,

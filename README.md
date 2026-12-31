@@ -16,7 +16,7 @@ generated source either (the lifted C is written to the gitignored
 |---|---|
 | Lift | `I76.EXE` + `I76SHELL.DLL` + `STRLKUP.DLL` + `ZDX5DRAW.DLL`: 6,787 functions, 0 lift errors |
 | Boot | CRT, CD checks (CD1/CD2 volume labels), DirectDraw 640x480x8, DirectSound, GDI fonts |
-| Display | Widescreen and high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800, 1024x768, 640x480), selectable from the shell's and the in-game Graphic Detail menus. First start detects the desktop mode, sizes the window to its shape and sets graphics options to high. Hor+ widescreen FOV, scaled/centred HUD, and a rear-view mirror that shows distant terrain |
+| Display | Widescreen and high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800, 1024x768, 640x480) and a Fullscreen On/Off option, selectable from the shell's and the in-game Graphic Detail menus. First start detects the desktop mode, sizes the window to its shape and sets graphics options to high. Hor+ widescreen FOV, scaled/centred HUD, a rear-view mirror that shows distant terrain, and extended Far visibility/detail distance to reduce terrain pop-in |
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
@@ -35,7 +35,10 @@ I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:
 
 The Graphic Detail menu (in the front end and in the in-game Esc menu) cycles
 through `1920x1080`, `1920x1200`, `1600x900`, `1280x720`, `1280x800`,
-`1024x768` and `640x480`; the choice is saved in `I76PLYR.DEF`.
+`1024x768` and `640x480`, and includes a `FULLSCREEN` On/Off toggle; both
+choices are saved in `I76PLYR.DEF`. The Far Visibility Range far clip is
+extended from 600 m to 1500 m and the Terrain Detail radius from 120 m to
+600 m so distant terrain and mountains stay detailed further away.
 
 On first start (no `I76PLYR.DEF`) the port detects the desktop resolution and
 picks the matching mode, sizes the window to the desktop's shape (capped at

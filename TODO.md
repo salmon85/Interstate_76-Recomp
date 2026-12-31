@@ -23,4 +23,6 @@
 - [x] Detect desktop resolution on first start, size the window to the desktop shape, and default first-run graphics settings to high
 - [x] Improve rear-view mirror: high default detail and 1000 m far clip
 - [x] Verify all display modes, shell/in-game Graphic Detail cycling, TRAINING, AUTO MELEE (f20=4), T01->T02 campaign smoke, Save/Load Bookmark, controls and mirror at 1920x1080
+- [x] Add Fullscreen On/Off option to shell + in-game Graphic Detail menus, persist in `I76PLYR.DEF`, and verify immediate SDL fullscreen switching/cancel/restart
+- [x] Extend terrain/mountain visibility: Far far clip 600 m -> 1500 m and Terrain Detail radius 120 m -> 600 m; verify 1920x1080 screenshots and ~50 fps
 - [ ] Implement MULTI MELEE / f20=5 network-session path
