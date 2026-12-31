@@ -39,3 +39,5 @@
 - [x] Remove WASD/arrow-key driving remaps and restore vanilla controls (keypad drives, arrows glance, mouse/Space fire)
 - [x] Port visual detail: terrain shape/textures, object LOD, shadows, road textures/distance, ground clutter, 2500 m mirror, HUD sprite squeeze in widescreen
 - [x] Verify real-window modal click, keypad driving, mouse/Space firing, TRAINING and T01->salvage save->T02 at 20/60/120 FPS
+- [x] Interpolate script/cutscene cameras (wrap FSM camera action calls and extra camera update) so cars in in-engine cutscenes move smoothly
+- [x] Fix B weapon-zoom crash on widescreen modes by mapping replaced mode bmask names to the shipped bmask800.msk

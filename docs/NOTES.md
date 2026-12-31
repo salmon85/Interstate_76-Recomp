@@ -1480,9 +1480,14 @@ the modal and starts the next mission.
   frame runs no step.
 - Render interpolation wraps `entity_TickVehicle` (0x463800) and the render
   call (0x403e69), swapping drawn poses around rendering and the camera update
-  (0x403e16 / 0x46391f) with linear blending for the cockpit/chase/free-look
-  cameras and a B-spline for world/script cameras. `I76_RENDER_INTERP=0` turns
-  it off.
+  calls (0x403e16 / 0x46391f / 0x403868) with linear blending for the
+  cockpit/chase/free-look cameras and a B-spline for world/script cameras.
+  The six FSM script-camera action call sites (0x413118, 0x41319a, 0x4131f1,
+  0x413266, 0x4132ac, 0x413327) also run under the drawn poses, so in-engine
+  cutscene cameras track interpolated cars smoothly instead of stepping at the
+  24 Hz physics rate (measured on the T01 intro: camera per-frame delta was
+  steady ~0.33 units/frame vs alternating 0 / ~0.71 without it).
+  `I76_RENDER_INTERP=0` turns it off.
 - Engine smoothing (`0x46a333`) gets the stock 20 FPS per-substep dt; the
   ignition/lights one-frame pulses in `input_ApplyToEntity` are latched with
   OR until the next physics step.
@@ -1523,3 +1528,15 @@ brackets and reticles keep their 4:3 proportions in widescreen
 (`I76_HUD_SQUEEZE=0` disables). Environment overrides: `I76_TERRAIN_LOD`,
 `I76_TERRAIN_TEX`, `I76_OBJECT_LOD`, `I76_SHADOW_DIST`, `I76_ROAD_TEX`,
 `I76_ROAD_DIST`, `I76_CLUTTER_DIST`, `I76_CLUTTER_RISE`.
+
+### B weapon zoom crash in widescreen modes
+
+Pressing B enters the binocular/weapon zoom view. Its mask builder
+(`sub_004621E0`) looks up a `bmaskNNN.msk` name per resolution index
+(0x4F7C98, 13-byte stride) and dereferenced a null pointer when the file was
+missing. The widescreen mode table replaced the stock 1600x1200 / 1280x1024
+indices (whose `bmask160.msk` / `bmask128.msk` are not in the GOG archive),
+so B crashed on 1920x1080 and 1920x1200. `patch_resolution_table` now points
+all replaced widescreen indices at the shipped `bmask800.msk`; the mask
+builder scales it to the active display size. Verified B zoom at 1920x1080
+(and 1920x1200) with the mask visible and no fault, and at 640x480 unchanged.

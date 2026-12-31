@@ -248,12 +248,24 @@ _STEP_FIXED = ('{ if (i76_stepper_begin(MEM32(esp + 4u))) { RECOMP_FLAGS_OUT(); 
                'fp_push(*(float*)&MEM32(0x4FE420)); }')
 _CAM = ('{ i76_cam_pre(); RECOMP_ICALL(MEM32(0x4C2720)); i76_cam_post(); }')
 _REND = ('{ i76_render_pre(); RECOMP_CALL(sub_00401C90); i76_render_post(); }')
+def _SCAM(sub):
+    # Script/cutscene camera actions compute the view from object poses; run
+    # them on the interpolated (drawn) poses so cutscene cameras stay smooth.
+    return ('{ int _sw = i76_cam_swap_in(); RECOMP_CALL(sub_%s); '
+            '{ uint32_t _r = eax; i76_cam_swap_out(_sw); eax = _r; } }' % sub)
 REPLACE = {
     'game': {
         0x0049CC20: _STEP_FIXED,
         0x00403E16: _CAM,
+        0x00403868: _CAM,
         0x0046391F: _CAM,
         0x00403E69: _REND,
+        0x00413118: _SCAM('0049D5F0'),
+        0x0041319A: _SCAM('0049D4A0'),
+        0x004131F1: _SCAM('0049D740'),
+        0x00413266: _SCAM('0049D740'),
+        0x004132AC: _SCAM('0049DAC0'),
+        0x00413327: _SCAM('0049DDA0'),
         0x004A405E: _SND, 0x004A40AD: _SND, 0x0043D54D: _SND, 0x0043D590: _SND,
         0x0043D5EC: _SND, 0x0043D62B: _SND,
         0x004605EE: _RADAR, 0x004608F1: _RADAR,
@@ -645,6 +657,7 @@ def main():
                 'void i76_tick_pre(uint32_t); void i76_tick_post(uint32_t);\n'
                 'void i76_render_pre(void); void i76_render_post(void);\n'
                 'void i76_cam_pre(void); void i76_cam_post(void);\n'
+                'int i76_cam_swap_in(void); void i76_cam_swap_out(int);\n'
                 'int i76_tick20(void); int i76_tickai(void);\n'
                 'float i76_rate_cloud_u(void); float i76_rate_cloud_v(void);\n'
                 'float i76_rate_cam(void); float i76_rate_zoom(void);\n'

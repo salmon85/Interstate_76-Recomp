@@ -63,6 +63,8 @@ void i76_render_pre(void);
 void i76_render_post(void);
 void i76_cam_pre(void);
 void i76_cam_post(void);
+int  i76_cam_swap_in(void);
+void i76_cam_swap_out(int sw);
 int  i76_tick20(void);
 int  i76_tickai(void);
 float i76_rate_cloud_u(void);

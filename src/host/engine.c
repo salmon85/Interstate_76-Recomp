@@ -404,13 +404,23 @@ void i76_render_pre(void) {
     swap_all_in();
 }
 void i76_render_post(void) { engine_init(); if (g_interp) swap_all_out(); }
+static int g_cam_swapped;
+int i76_cam_swap_in(void) {
+    engine_init();
+    if (!g_interp) return 0;
+    return swap_all_in();
+}
+void i76_cam_swap_out(int sw) { if (sw) swap_all_out(); }
 void i76_cam_pre(void) {
     engine_init();
+    g_cam_swapped = 0;
     if (!g_interp) return;
     if (g_tick_obj) ient_update(g_tick_obj, &g_tick_start);
-    swap_all_in();
+    g_cam_swapped = swap_all_in();
 }
-void i76_cam_post(void) { engine_init(); if (g_interp) swap_all_out(); }
+void i76_cam_post(void) {
+    if (g_cam_swapped) { swap_all_out(); g_cam_swapped = 0; }
+}
 
 /* -------------------------------------------------------------- sound gates */
 static int guest_strieq(uint32_t a, uint32_t b) {

@@ -52,6 +52,7 @@ static const i76_mode_t g_modes[8] = {
 
 #define RES_TABLE 0x4F9E08u
 #define RES_STRINGS 0x4FC790u
+#define BMASK_NAMES 0x4F7C98u   /* 9 entries x 13 bytes: bmask file per mode */
 #define SHELL_RES_STRINGS 0x1046C50u
 #define HUD_TABLES 0x4F67D8u
 #define PRESET_TABLE 0x4FE200u
@@ -130,6 +131,15 @@ static void patch_resolution_table(void) {
         MEM32(RES_STRINGS + (uint32_t)i * 4u) = hle_guest_strdup(g_modes[i].label);
         MEM32(SHELL_RES_STRINGS + (uint32_t)i * 4u) = MEM32(RES_STRINGS + (uint32_t)i * 4u);
     }
+    /* The widescreen modes replaced the stock 1600x1200 / 1280x1024
+     * entries, whose bmask files are not in the GOG archive.  The zoom
+     * (binocular) mask builder scales the mask to the active display size,
+     * so point every replaced mode at the largest shipped mask
+     * (bmask800.msk) instead of a missing file (null deref on zoom). */
+    static const char mask800[13] = "bmask800.msk";
+    static const int maskmodes[] = { 1, 2, 4, 6, 7 };
+    for (size_t c = 0; c < sizeof maskmodes / sizeof *maskmodes; c++)
+        memcpy((void*)ADDR(BMASK_NAMES + (uint32_t)maskmodes[c] * 13u), mask800, sizeof mask800);
 }
 
 static void patch_presets(int idx) {
