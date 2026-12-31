@@ -809,11 +809,16 @@ static void s_SmackBufferOpen(void) {                    /* (hdc, type, w, h, ou
     for (int i = 0; i < MAX_SBUF; i++) if (!g_sbuf[i].in_use) { b = &g_sbuf[i]; break; }
     if (!b) RET(0, 6);
     memset(b, 0, sizeof *b);
-    int w = (int)A32(2), h = (int)A32(3);
-    if (w <= 0 || h <= 0) { RET(0, 6); }
+    /* The game loads the HSMACK dimensions with `mov cx`/`mov dx` and pushes
+     * the full registers, so the upper 16 bits of width/height can carry
+     * stale register values (seen on a mission retry: 0x10030280 x
+     * 0x005D01E0 for a 640x480 movie).  Only the low 16 bits are valid. */
+    int w = (int)(A32(2) & 0xFFFFu), h = (int)(A32(3) & 0xFFFFu);
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) { RET(0, 6); }
     int pitch = (w + 3) & ~3;
     uint8_t *gp = (uint8_t *)hle_alloc(0x480);
     uint8_t *px = (uint8_t *)hle_alloc((uint32_t)pitch * (uint32_t)h);
+    if (!gp || !px) { if (gp) hle_free(gp); if (px) hle_free(px); RET(0, 6); }
     memset(gp, 0, 0x480);
     memset(px, 0, (size_t)pitch * (size_t)h);
     b->in_use = 1;

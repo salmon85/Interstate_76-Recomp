@@ -1415,6 +1415,19 @@ skip both, and the main menu/TRAINING then run normally; windowed Xvfb run
 draws the movie through the OpenGL renderer; `I76_SKIP_MOVIES=1` keeps the
 existing headless TRAINING/AUTO MELEE recipes working unchanged.
 
+### Mission-failure retry movie crash
+
+After failing a mission, choosing Resume restarts the mission and plays its
+intro movie again (e.g. `INT01F01.SMK`) through `sub_0049A070`. That routine
+loads the HSMACK width/height with `mov cx`/`mov dx` and pushes the full
+registers to `SmackBufferOpen`; on a retry the upper 16 bits carried stale
+values (`0x10030280` x `0x005D01E0` for a 640x480 movie), so the shim tried
+to allocate a huge buffer and faulted at address 0. `s_SmackBufferOpen` now
+uses the low 16 bits of the width/height arguments (the game's actual
+dimensions) with a 4096 cap and checks both allocations. Verified T01
+failure -> Resume: the retry movie opens, plays and skips normally, and the
+mission restarts into the cockpit with no fault.
+
 ### Graphics API and FPS limit options
 
 The blank row 9 of both Graphic Detail menus is an `ADVANCED` row that opens

@@ -44,3 +44,4 @@
 - [x] Fix the remaining B zoom crash: enlarge the renderer draw-record arena and transformed-vertex pools x16 with the 1500 m far clip
 - [x] Draw the CB poetry hand-with-radio sprite in the 3D cockpit as well as the stock 2D dash overlay
 - [x] Fix B zoom ground flicker by rebuilding the terrain footprint hull with a monotone chain
+- [x] Fix mission-failure Resume/retry crash in SmackBufferOpen by using the 16-bit width/height low halves
