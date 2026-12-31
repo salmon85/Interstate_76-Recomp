@@ -1186,3 +1186,31 @@ the README now uses the default and documents `-O0` as debug-only.  Verified
 TRAINING, AUTO MELEE entry-form -> scenario -> ENTER AREA (f20=4) and the
 T01 -> salvage -> BRF -> T02 campaign recipe after the relift/optimisation.
 
+
+
+## Driving controls: keypad scan codes and mission key hook
+
+The stock `INPUT.MAP` binds `throttle_up/down` and `steer_left/right` to
+the plain `UpArrow`/`DownArrow`/`LeftArrow`/`RightArrow` tokens: PS/2 scan
+codes 0x48/0x50/0x4B/0x4D with the extended bit clear (the numeric keypad's
+8/2/4/6).  The dedicated arrow cluster sets lParam bit 24 and the game
+remaps it through `0x4F50A0` to the `Grey*` tokens (look/glance).  The game's
+WndProc (`sub_00404830` -> `sub_0044E920` -> `sub_0044EAB0`) reads the scan
+code from lParam bits 16-23; a zero scan is ignored.
+
+win32hle's `screen.c` maps SDL keypad scancodes to VKs but its `scan_of`
+table has no keypad entries, so a real window delivered `KP_8` with scan 0
+and the stock driving keys did nothing (`I76_AUTO` hid this because its
+`kp8` entry passes scan 0x48 directly).  Fixed in tracked host code:
+`src/host/keys.c` installs `i76_key_hook` as `hle_screen_key_hook` (runs
+before screen.c's mapping).  It supplies the real PS/2 set-1 scan codes for
+all keypad keys and Pause, and during mission gameplay (`[0x4C2164] == 5`
+and `[0x4FE534] == 1`, no Shift/Ctrl/Alt) also maps the dedicated arrow keys
+and W/A/S/D to the plain 0x48/0x50/0x4B/0x4D driving scans.  Held keys keep
+the mapping chosen on key-down so a modifier or state change cannot leave a
+key stuck.  Shell screens, text fields and menus keep the original mapping.
+
+Verified in a real SDL/X11 window (Xvfb + xdotool): KP_8, Up and W each
+accelerate the car in TRAINING; headless `kp8` + `kp4` + `space` test turns
+the car and fires (30 CAL MG ammo 2000 -> 1951).  Driving via `I76_AUTO`
+remains unchanged.

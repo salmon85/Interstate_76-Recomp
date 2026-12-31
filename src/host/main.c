@@ -727,6 +727,7 @@ int main(int argc, char **argv) {
      * does not draw one into the framebuffer: show the host's cursor while the
      * game's ShowCursor count says visible. */
     hle_screen_cursor_hook = i76_cursor_visible;
+    hle_screen_key_hook = i76_key_hook;
     hle_dd_primary_hook = on_primary;
     hle_proc_hook = on_proc_msg;
     hle_set_pump_hook(i76_pump);

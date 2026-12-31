@@ -18,4 +18,5 @@
 - [x] Fix Options Menu missing text with 8bpp GDI `TextOutA` support (`tools/patch_gdidc.py` build-dir copy of pcrecomp `gdidc.c`)
 - [x] Fix low FPS by dropping `-DGEN_OPT=-O0` from the build instructions; default `-O1` runs ~150 fps headless
 - [x] Re-verify TRAINING, AUTO MELEE (f20=4) and T01->T02 campaign flow after the rendering/optimization fixes
+- [x] Fix driving controls: supply keypad scan codes in the SDL key hook and map arrows/WASD to plain driving keys in missions
 - [ ] Implement MULTI MELEE / f20=5 network-session path

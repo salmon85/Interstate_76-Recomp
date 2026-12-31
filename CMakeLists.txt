@@ -60,7 +60,7 @@ list(FILTER HLE_SOURCES EXCLUDE REGEX "gdidc\\.c$")
 list(APPEND HLE_SOURCES "${HLE_GDI_SRC}")
 
 add_executable(i76
-  src/host/main.c src/host/loader.c src/host/shims.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c
+  src/host/main.c src/host/loader.c src/host/shims.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c src/host/keys.c
   ${HLE_SOURCES} pcrecomp/runtime/cdda/cdda.c)
 target_include_directories(i76 PRIVATE src/host ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32 ${PCRECOMP}/runtime/cdda)
 target_compile_definitions(i76 PRIVATE ${I76_RECOMP_DEFS})
