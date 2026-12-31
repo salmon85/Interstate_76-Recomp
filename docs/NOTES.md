@@ -435,7 +435,9 @@ host bug; the real flow to aim for is the shell's `0xC00F` form ->
   `I76_FORCE_VEH` (write that vehicle base name into the request block's
   +0x4E at the same hook). `I76_AUTO` has a `send:MSG:W` op (SendMessage on
   the game window), `key:NAME` and `stat:N` (write `[ui+0x10] = N`); env
-  `I76_WIDGETS` dumps the active screen's widget table.
+  `I76_WIDGETS` dumps the active screen's widget table.  Movie knobs:
+  `I76_SKIP_MOVIES=1` skips all cutscene movies; `I76_MOVIE_TRACE=1` logs
+  SmackOpen/SmackClose/each decoded frame.
 - Hooks 30-54 (silent unless `I76_DBG=1`): 30-34 the `0xC010` arm
   (`[0x10D217C]`, the `services+0x44` CD check result, the `sub_0100BAD0`
   dialog, the quit/post arms), 35-36 the exit machine and the TRAINING menu
@@ -1341,12 +1343,53 @@ previous state; Done persists it.
   of popping in at 600 m.
 - Terrain Detail pass (`sub_0045C380`, gated by `0x654B82`) had a hard-coded
   120 m view-depth cutoff at `0x4BE0D0`; `i76_display_setup()` raises this
-  constant to 600 m so the high-detail terrain strips render further out.
+  constant to 2500 m, above the 1500 m far clip, so the high-detail terrain
+  strips, mountain facets and road/off-road textures are used for everything
+  in view and never switch LOD models while approaching.
 
 Verified: Fullscreen On/Off from shell and in-game Graphic Detail, persistence
 across restart (`I76PLYR.DEF` byte `0x56` = `01`, magic `5A`/`A5`), Esc cancel
 restoring the previous window state, and 1500 m terrain view at 1920x1080
-(~50 fps headless in TRAINING).
+(~50 fps headless in TRAINING).  Comparing `0x4BE0D0` at 600 m vs 2500 m in
+the same 1920x1080 TRAINING view shows the high-detail terrain/road strips
+across the distant hills with ~50 fps unchanged.
+
+### Opening movies (Smacker cutscenes)
+
+The game plays `CUTSCENE/INTROF01.SMK` at launch from `sub_0049A070` (called
+at `0x0040303C`) and `CREDF01.SMK` next (`0x004030EC`) before loading the
+config and entering the main menu; mission briefings use the same player
+(`sub_00499D60` / `sub_0049A670` drive the smackw32 API per frame).
+
+- `src/host/smack.c` answers the 15 `smackw32.DLL` ordinals imported by
+  `I76.EXE` (`2,3,5,6,7,14,17,18,19,21,23,25,28,32,38`) with a self-contained
+  SMK2/SMK4 decoder: frame-size/type tables, four Huffman header trees
+  (`mmap`, `mclr`, `full`, `type`), the 4x4 block video codec, RLE palette
+  updates and packed audio (the 29 `CUTSCENE/*.SMK` files are all 640x480
+  SMK2 at ~15 fps with one 22050 Hz 8-bit mono packed audio track).  Audio
+  PCM is pushed to win32hle's DirectSound stream mixer (`hle_audio_stream_*`),
+  so `--mute` and the game's mixer work normally.
+- Guest structures match the offsets the game reads: `HSMACK` width/height at
+  `+4/+8`, frame count `+0xC`, palette-dirty `+0x68`, palette RGB triplets
+  `+0x6C`, current frame `+0x374`, blit rect `+0x380..+0x38C`; `HSMACKBUF`
+  height `+0x14`, pitch `+0x18`, colours `+0x2C/+0x30`, palette slot `+0x43C`,
+  pixel buffer `+0x448`.  `SmackToBufferRect` returns 0 so the game blits one
+  rect; `SmackBufferBlit` writes the decoded 8bpp frame to the DirectDraw
+  primary (setting and later restoring its palette, scaling 4:3 inside larger
+  modes) and marks the primary changed.
+- Frame pacing is 15 fps (`SmackWait` sleeps 1 ms while waiting).  Esc is
+  handled by the game's own movie skip; Enter/Space/click are caught in
+  `SmackWait` by jumping to the last frame so the game closes the movie and
+  restores the display normally.  `I76_SKIP_MOVIES=1` makes `SmackOpen` fail
+  (skips all cutscenes, matching the old test behavior); `I76_MOVIE_TRACE=1`
+  logs open/close/frame lines.
+
+Verified: `INTROF01.SMK` frames 0-9 and frame 120 match ffmpeg's decode
+pixel-for-pixel at 640x480; decoded audio PCM matches ffmpeg bit-for-bit for
+the first 1.2 s; launch plays intro then credits at 15.00 fps, Esc and click
+skip both, and the main menu/TRAINING then run normally; windowed Xvfb run
+draws the movie through the OpenGL renderer; `I76_SKIP_MOVIES=1` keeps the
+existing headless TRAINING/AUTO MELEE recipes working unchanged.
 
 ### Graphics API and FPS limit options
 

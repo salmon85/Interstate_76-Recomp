@@ -26,4 +26,6 @@
 - [x] Add Fullscreen On/Off option to shell + in-game Graphic Detail menus, persist in `I76PLYR.DEF`, and verify immediate SDL fullscreen switching/cancel/restart
 - [x] Extend terrain/mountain visibility: Far far clip 600 m -> 1500 m and Terrain Detail radius 120 m -> 600 m; verify 1920x1080 screenshots and ~50 fps
 - [x] Fix in-game Graphic Detail missing row labels after inserting Fullscreen; add Advanced page with Graphics API (software/opengl/vulkan; direct3d Windows-only) and FPS Limit (20/30/60/120/165/200), persist and apply live
+- [x] Reduce distant terrain LOD pop-in and draw road/offroad textures at range: raise Terrain Detail radius to 2500 m (covers the 1500 m far clip)
+- [x] Play opening intro (and credits) cutscenes at launch with a self-contained Smacker decoder (video, palette, packed audio), with Esc/click skip and I76_SKIP_MOVIES test switch
 - [ ] Implement MULTI MELEE / f20=5 network-session path

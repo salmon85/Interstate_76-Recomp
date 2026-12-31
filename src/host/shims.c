@@ -7,8 +7,7 @@
  *    to win32hle.
  *  - anetdll.dll (Activision's network wrapper over DirectPlay): no
  *    transports; single player is all this build answers.
- *  - smackw32.dll (RAD Smacker video): SmackOpen fails, so the movies are
- *    skipped (a later pass decodes them with ffmpeg).
+ *  - smackw32.dll (RAD Smacker video): answered by smack.c.
  *  - the WINMM aux device: none.
  */
 #include <stdint.h>
@@ -94,21 +93,6 @@ static void a_dpGetPlayerName(void) {             /* (h, id, buf, size) */
 }
 static void a_dpReceive(void) { RET(DPERR_NOMESSAGES, 0); }
 static void a_dpSend(void)    { RET(0, 0); }
-
-/* ---- smackw32.dll: SmackOpen fails, so the videos are skipped ------------- */
-static void s_SmackOpen(void)  { RET(0, 3); }   /* (name, flags, extra) -> NULL */
-static void s_SmackClose(void) { RETV(1); }
-static void s_void1(void)      { RETV(1); }
-static void s_void2(void)      { RETV(2); }
-static void s_void3(void)      { RETV(3); }
-static void s_ret0_16(void)    { RET(0, 16); }
-static void s_ret0_8(void)     { RET(0, 8); }
-static void s_ret0_4(void)     { RET(0, 4); }
-static void s_ret0_12(void)    { RET(0, 12); }
-static void s_ret0_5(void)     { RET(0, 5); }
-static void s_ret0_7(void)     { RET(0, 7); }
-static void s_void4x(void)     { RETV(4); }
-static void s_void0(void)      { RETV(0); }
 
 /* ---- misc win32 win32hle hasn't got --------------------------------------- */
 /* The game keeps its clock as a float32 of seconds since boot
@@ -261,16 +245,6 @@ const win32hle_shim i76_shims[] = {
     { "dpSend", a_dpSend }, { "dpReceive", a_dpReceive }, { "dpEnumPlayers", a_dpEnumPlayers }, { "dpEnumGroups", a_dpEnumGroups },
     { "dpEnumGroupPlayers", a_dpEnumGroupPlayers }, { "dpCreateGroup", a_fail_0 }, { "dpAddPlayerToGroup", a_ok_0 },
     { "dpFreeze", a_fail_0 }, { "dpGetPlayerName", a_dpGetPlayerName }, { "dp_enableDebugPrint", a_ok_0 },
-
-    /* smackw32 */
-    { "smackw32.dll#2", s_ret0_12 },  { "smackw32.dll#3", s_void2 },     /* SmackBufferOpen / Blit */
-    { "smackw32.dll#5", s_ret0_4 },   { "smackw32.dll#6", s_void2 },     /* BufferNewPalette / Clear */
-    { "smackw32.dll#7", s_void1 },    { "smackw32.dll#14", s_SmackOpen },/* SmackOpen */
-    { "smackw32.dll#17", s_void2 },   { "smackw32.dll#18", s_SmackClose },
-    { "smackw32.dll#19", s_void1 },   { "smackw32.dll#21", s_void1 },    /* DoFrame / NextFrame */
-    { "smackw32.dll#23", s_ret0_8 },  { "smackw32.dll#25", s_void4x },   /* Summary / ColorRemap */
-    { "smackw32.dll#28", s_ret0_8 },  { "smackw32.dll#32", s_void4x },   /* ToBufferRect / VolumePan */
-    { "smackw32.dll#38", s_void0 },                                      /* SmackSoundUseWin */
 
     { NULL, NULL }
 };

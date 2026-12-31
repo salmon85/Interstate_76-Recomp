@@ -692,6 +692,7 @@ int main(int argc, char **argv) {
     if (mute) hle_dsound_set_master(0.0f);
 
     win32hle_register(i76_shims);
+    win32hle_register(i76_smack_shims);
     win32hle_register(i76_msvcrt_shims);
     win32hle_register(i76_mci_shims);
     win32hle_register(win32hle_eh32);

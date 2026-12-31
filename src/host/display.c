@@ -801,8 +801,10 @@ void i76_display_setup(const char *game_dir) {
     patch_resolution_table();
     patch_hud_tables();
     patch_presets(idx);
-    /* Terrain Detail pass (sub_0045C380): 120 m detail radius -> 600 m. */
-    MEM32(0x4BE0D0u) = fbits(600.0f);
+    /* Terrain Detail pass (sub_0045C380): 120 m detail radius -> 2500 m,
+     * covering the extended 1500 m far clip so terrain/mountains and their
+     * road/off-road textures never switch LOD models within view. */
+    MEM32(0x4BE0D0u) = fbits(2500.0f);
     setup_menus();
     fs_apply(g_fullscreen);
     api_apply(g_api);

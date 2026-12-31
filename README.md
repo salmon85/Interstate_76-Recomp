@@ -16,7 +16,8 @@ generated source either (the lifted C is written to the gitignored
 |---|---|
 | Lift | `I76.EXE` + `I76SHELL.DLL` + `STRLKUP.DLL` + `ZDX5DRAW.DLL`: 6,787 functions, 0 lift errors |
 | Boot | CRT, CD checks (CD1/CD2 volume labels), DirectDraw 640x480x8, DirectSound, GDI fonts |
-| Display | Widescreen and high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800, 1024x768, 640x480) and a Fullscreen On/Off option, selectable from the shell's and the in-game Graphic Detail menus. First start detects the desktop mode, sizes the window to its shape and sets graphics options to high. Hor+ widescreen FOV, scaled/centred HUD, a rear-view mirror that shows distant terrain, and extended Far visibility/detail distance to reduce terrain pop-in |
+| Movies | The opening intro (`INTROF01.SMK`) and credits (`CREDF01.SMK`) play on launch (and mission cutscenes use the same player) through a self-contained Smacker decoder with video, palette updates and packed audio; Esc/Enter/click skips, `I76_SKIP_MOVIES=1` skips all cutscenes for fast scripted tests |
+| Display | Widescreen and high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800, 1024x768, 640x480) and a Fullscreen On/Off option, selectable from the shell's and the in-game Graphic Detail menus. First start detects the desktop mode, sizes the window to its shape and sets graphics options to high. Hor+ widescreen FOV, scaled/centred HUD, a rear-view mirror that shows distant terrain, and extended Far visibility/detail distance (1500 m far clip, 2500 m terrain detail radius) to eliminate terrain LOD pop-in and draw road/off-road textures at distance |
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
@@ -24,9 +25,11 @@ generated source either (the lifted C is written to the gitignored
 | 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at the selected display mode (up to 1920x1080 / 1920x1200), and keyboard driving controls respond (keypad arrows, dedicated arrow keys or W/A/S/D to drive, Space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md`. The in-game Options Menu (Esc) draws its labels/prices, and guest x87 rounding-mode sync removes the horizontal span seams in the 3D view |
 | Campaign, missions | Full 17-trip campaign works end-to-end — TRIP -> NEW TRIP plays T01; mission success returns to post-mission salvage (with the Save Bookmark reminder modal after later trips), opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02 ... T17). The special T12 -> T13 "YOU ARE UNCONSCIOUS" transition is fixed, the T16 CHOOSE YOUR VEHICLE screen starts T17, and finishing T17 rolls the ending credits. Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Natural MELEE -> AUTO MELEE -> SCENARIO/INSTANT MELEE opens the entry form (f20=4); the f20=5 promotion is the multiplayer/comm path, not yet verified; see `docs/NOTES.md` |
 
-Scripted headless input for testing:
+Scripted headless input for testing (`I76_SKIP_MOVIES=1` skips the launch
+intro/credits; without it, press Esc or click once per movie to skip):
 
 ```sh
+I76_SKIP_MOVIES=1 \
 I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:350" \
   ./build/i76 --game game --run --headless --watchdog 7
 ```
@@ -43,7 +46,8 @@ through `1920x1080`, `1920x1200`, `1600x900`, `1280x720`, `1280x800`,
 paces frames; the default is `opengl` at 60 FPS, and an unavailable backend
 falls back to OpenGL/software. The Far Visibility Range far clip is
 extended from 600 m to 1500 m and the Terrain Detail radius from 120 m to
-600 m so distant terrain and mountains stay detailed further away.
+2500 m (covering the whole far view) so distant terrain, mountains and
+road/off-road textures stay detailed without LOD model switches.
 
 On first start (no `I76PLYR.DEF`) the port detects the desktop resolution and
 picks the matching mode, sizes the window to the desktop's shape (capped at
@@ -125,7 +129,8 @@ Tab reverses and Z is the handbrake. Esc opens the Options Menu.
 | `src/host/loader.c` | maps each module at its base, binds imports to lifted exports, host shims or data |
 | `src/host/msvcrt.c` | the MSVCRT.DLL the game imports, answered in C on libc |
 | `src/host/mci.c` | the CD-audio MCI device on pcrecomp's `cdda` (BIN/CUE) |
-| `src/host/shims.c` | virtual CD drives, anetdll/smackw32 stubs, misc Win32 gaps |
+| `src/host/shims.c` | virtual CD drives, anetdll shims, misc Win32 gaps |
+| `src/host/smack.c` | self-contained Smacker cutscene decoder and smackw32 API shims (video, palette, packed audio, DirectDraw presentation) |
 | `src/host/fpu.c` | `recomp_fldcw`: syncs guest x87 rounding mode to host `fesetround` |
 | `src/host/keys.c` | SDL key hook: keypad scan codes plus arrow/WASD driving in missions |
 | `src/host/main.c` | the host program, screenshots, frame pump |

@@ -39,6 +39,7 @@ void i76_msvcrt_init(void);
 extern const win32hle_shim i76_msvcrt_shims[];
 extern const win32hle_shim i76_shims[];
 extern const win32hle_shim i76_mci_shims[];
+extern const win32hle_shim i76_smack_shims[];
 
 /* mci.c */
 void i76_mci_init(const char *cue);
