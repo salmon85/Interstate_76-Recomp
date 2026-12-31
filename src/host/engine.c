@@ -886,3 +886,83 @@ void i76_poetry_hand_3d(uint32_t camera) {
     uint32_t a[7] = { camera, 0x0054ABF8u, x, y, 0u, 0u, 5u };
     hle_call_guest(0x0045B450u, 7, a);
 }
+
+/* ------------------------------------------------------------------ terrain
+ * The terrain setup (0x4929B0) builds the view's ground footprint as the
+ * convex hull of five points in sample space: the eye and the four far-plane
+ * corners (or their projection onto y = 0 when all are at/below it).  The
+ * stock angle-sorted gift wrap (0x492DA1..0x492F38) drops a hull vertex on
+ * near-degenerate point sets -- common with the B weapon zoom's narrow FOV,
+ * where all four far corners cluster along one ray -- and the resulting hull
+ * misses the ground around the car.  The quadtree then culls every near node
+ * and the terrain disappears for a frame, showing the blue sky/background.
+ * Rebuild the same five points with a monotone chain in doubles and write the
+ * planes in the exe's format (normals facing the centroid). */
+static double hull_cross(const double *o, const double *a, const double *b) {
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+}
+static double memd(uint32_t va) {
+    double v; memcpy(&v, (void*)ADDR(va), 8); return v;
+}
+static void setd(uint32_t va, double v) {
+    memcpy((void*)ADDR(va), &v, 8);
+}
+void i76_terrain_hull_fix(uint32_t camera, int ok) {
+    engine_init();
+    if (!camera || !ok) return;
+    if (!env_flag("I76_TERRAIN_HULL_FIX", 1)) return;
+    double s = (double)memf(0x6442C4u);
+    double P[5][2], H[12][2];
+    double ex = memd(camera + 0x160u), ey = memd(camera + 0x168u), ez = memd(camera + 0x170u);
+    int i, j, n = 0, k = 0, t, below = 1;
+    for (i = 0; i < 4; i++)
+        if (memd(camera + 0x178u + 0x18u * (uint32_t)i + 8u) > 0.0) below = 0;
+    P[n][0] = s * ex; P[n][1] = s * ez; n++;
+    for (i = 0; i < 4; i++) {
+        uint32_t c = camera + 0x178u + 0x18u * (uint32_t)i;
+        double cx = memd(c), cy = memd(c + 8u), cz = memd(c + 16u);
+        if (below) {
+            double dn = ey - cy;
+            if (dn == 0.0) return;
+            double f = cy / dn;
+            cx = cx + f * (cx - ex);
+            cz = cz + f * (cz - ez);
+        }
+        P[n][0] = s * cx; P[n][1] = s * cz; n++;
+    }
+    for (i = 0; i < n; i++)
+        if (!isfinite(P[i][0]) || !isfinite(P[i][1]) ||
+            P[i][0] > 1e7 || P[i][0] < -1e7 || P[i][1] > 1e7 || P[i][1] < -1e7)
+            return;
+    for (i = 1; i < n; i++) {                   /* sort by x, then z */
+        double a = P[i][0], b = P[i][1];
+        for (j = i - 1; j >= 0 && (P[j][0] > a || (P[j][0] == a && P[j][1] > b)); j--) {
+            P[j + 1][0] = P[j][0]; P[j + 1][1] = P[j][1];
+        }
+        P[j + 1][0] = a; P[j + 1][1] = b;
+    }
+    for (i = 0; i < n; i++) {                   /* Andrew's monotone chain */
+        while (k >= 2 && hull_cross(H[k - 2], H[k - 1], P[i]) <= 1e-9) k--;
+        H[k][0] = P[i][0]; H[k][1] = P[i][1]; k++;
+    }
+    for (i = n - 2, t = k + 1; i >= 0; i--) {
+        while (k >= t && hull_cross(H[k - 2], H[k - 1], P[i]) <= 1e-9) k--;
+        H[k][0] = P[i][0]; H[k][1] = P[i][1]; k++;
+    }
+    k--;
+    if (k < 3 || k > 5) return;
+    double gx = 0.0, gz = 0.0;
+    for (i = 0; i < k; i++) { gx += H[i][0]; gz += H[i][1]; }
+    gx /= k; gz /= k;
+    for (i = 0; i < k; i++) {
+        const double *a = H[i], *b = H[(i + 1) % k];
+        double nx = -(b[1] - a[1]), nz = b[0] - a[0], len = sqrt(nx * nx + nz * nz), d;
+        if (len <= 0.0) return;
+        nx /= len; nz /= len;
+        d = -(nx * a[0] + nz * a[1]);
+        if (nx * gx + nz * gz + d < 0.0) { nx = -nx; nz = -nz; d = -d; }
+        uint32_t q = 0x644308u + 0x18u * (uint32_t)i;
+        setf(q, (float)nx); setf(q + 4u, 0.0f); setf(q + 8u, (float)nz); setd(q + 0x10u, d);
+    }
+    MEM32(0x6442F0u) = (uint32_t)k;
+}

@@ -1564,3 +1564,18 @@ the same bottom-centred hand sprite over the 3D view while the player's CB
 line is active (`i76_poetry_hand_3d`, called from both render paths after
 the 3D flush; the 2D dash still draws its own copy). Verified the hand
 animation in both the 3D cockpit and 2D dash when pressing C in T01.
+
+### B zoom ground flicker (terrain footprint hull)
+
+In B weapon zoom the ground could flicker away for a frame, showing the blue
+sky below the distant terrain. The terrain setup (`sub_004929B0`, called from
+`sub_00490A00` at 0x490B1E) builds the view's ground footprint as the convex
+hull of the eye and the four far-plane corners, then `sub_004911E0` culls
+near quadtree nodes outside its planes. Its angle-sorted gift wrap drops a
+hull vertex on near-degenerate point sets; the zoom's narrow FOV clusters all
+four far corners along one ray, so the stock hull regularly omitted the eye
+and culled the ground around the car. `i76_terrain_hull_fix` (patched after
+the setup call) rebuilds the same five points with a monotone chain in
+doubles and writes the planes in the exe's format. `I76_TERRAIN_HULL_FIX=0`
+disables it. Verified B zoom driving in T01 at 1920x1080 and 1920x1200 with
+no ground drop-outs, plus the T01 -> salvage save -> salvage/BRF -> T02 flow.

@@ -64,6 +64,7 @@ void i76_render_post(void);
 void i76_cam_pre(void);
 void i76_cam_post(void);
 void i76_poetry_hand_3d(uint32_t camera);
+void i76_terrain_hull_fix(uint32_t camera, int ok);
 int  i76_cam_swap_in(void);
 void i76_cam_swap_out(int sw);
 int  i76_tick20(void);

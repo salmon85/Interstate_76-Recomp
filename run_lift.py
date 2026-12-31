@@ -141,6 +141,7 @@ PATCHES = {
         0x0049726F: '{ extern void i76_display_on_config_load(void); i76_display_on_config_load(); }',
         # --- frame-rate independence / 20 Hz physics & AI parity ---
         0x004039B8: '{ i76_engine_frame_after(); }',
+        0x00490B1E: '{ i76_terrain_hull_fix(esi, (int)eax); }',
         0x00401F01: '{ i76_poetry_hand_3d(esi); }',
         0x004021C8: '{ i76_poetry_hand_3d(esi); }',
         0x0046384C: '{ i76_engine_set_far(1); }',
@@ -675,6 +676,7 @@ def main():
                 'void i76_cam_pre(void); void i76_cam_post(void);\n'
                 'int i76_cam_swap_in(void); void i76_cam_swap_out(int);\n'
                 'void i76_poetry_hand_3d(uint32_t);\n'
+                'void i76_terrain_hull_fix(uint32_t, int);\n'
                 'int i76_tick20(void); int i76_tickai(void);\n'
                 'float i76_rate_cloud_u(void); float i76_rate_cloud_v(void);\n'
                 'float i76_rate_cam(void); float i76_rate_zoom(void);\n'
