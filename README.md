@@ -35,8 +35,13 @@ I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:
 
 The Graphic Detail menu (in the front end and in the in-game Esc menu) cycles
 through `1920x1080`, `1920x1200`, `1600x900`, `1280x720`, `1280x800`,
-`1024x768` and `640x480`, and includes a `FULLSCREEN` On/Off toggle; both
-choices are saved in `I76PLYR.DEF`. The Far Visibility Range far clip is
+`1024x768` and `640x480`, and includes a `FULLSCREEN` On/Off toggle. Its
+`ADVANCED` row opens a second page with `GRAPHICS API` (`software`, `opengl`,
+`vulkan`, plus `direct3d` on Windows), `FPS LIMIT` (`20`, `30`, `60`, `120`,
+`165`, `200`) and `BACK`; changes apply live and Done saves them in
+`I76PLYR.DEF`. The API selects the SDL renderer backend and the FPS limit
+paces frames; the default is `opengl` at 60 FPS, and an unavailable backend
+falls back to OpenGL/software. The Far Visibility Range far clip is
 extended from 600 m to 1500 m and the Terrain Detail radius from 120 m to
 600 m so distant terrain and mountains stay detailed further away.
 
@@ -124,8 +129,8 @@ Tab reverses and Z is the handbrake. Esc opens the Options Menu.
 | `src/host/fpu.c` | `recomp_fldcw`: syncs guest x87 rounding mode to host `fesetround` |
 | `src/host/keys.c` | SDL key hook: keypad scan codes plus arrow/WASD driving in missions |
 | `src/host/main.c` | the host program, screenshots, frame pump |
-| `src/host/display.c` | resolution mode table/labels, HUD layout rebuild, Hor+ FOV/aspect, first-start detection and high presets |
+| `src/host/display.c` | resolution mode table/labels, HUD layout rebuild, Hor+ FOV/aspect, first-start detection and high presets, Graphic Detail options (Fullscreen / Graphics API / FPS Limit), persistence and frame pacing |
 | `tools/patch_gdidc.py` | build-dir 8bpp GDI text patch for pcrecomp `gdidc.c` |
-| `tools/patch_screen.py` | build-dir initial SDL window sizing to the desktop shape for pcrecomp `screen.c` |
+| `tools/patch_screen.py` | build-dir SDL window sizing, live renderer API switching and FPS-limit pacing patch for pcrecomp `screen.c` |
 
 Based on pcrecomp and the port layout of cncr-recomp / ts-recomp.

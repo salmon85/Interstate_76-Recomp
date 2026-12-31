@@ -1347,3 +1347,40 @@ Verified: Fullscreen On/Off from shell and in-game Graphic Detail, persistence
 across restart (`I76PLYR.DEF` byte `0x56` = `01`, magic `5A`/`A5`), Esc cancel
 restoring the previous window state, and 1500 m terrain view at 1920x1080
 (~50 fps headless in TRAINING).
+
+### Graphics API and FPS limit options
+
+The blank row 9 of both Graphic Detail menus is an `ADVANCED` row that opens
+a second page (`Graphics API`, `FPS Limit`, `Back`, plus Reset/Done/Cancel in
+the shell; Done/Cancel in the EXE).  The shell chain is rewritten in place
+while keeping the widget text objects so the shell's own refresh pass swaps
+the labels; the EXE form swaps its row table pointer/count between a 17-row
+page 1 and a 5-row page 2, with rows using the patched `0x00496210` handler.
+Old row labels in the EXE table are still filled at runtime by the game; the
+host mirrors those label pointers into both copied tables.
+
+- `Graphics API`: `software`, `opengl`, `vulkan`, and `direct3d` on Windows
+  (`api_count()` hides Direct3D on Linux; an old Windows config selecting it
+  falls back to OpenGL).  `tools/patch_screen.py` injects
+  `hle_screen_set_api()` / `hle_screen_set_fps_limit()` into the build-dir
+  `screen.c`; `hle_screen_set_api()` recreates the SDL renderer with the
+  matching `SDL_HINT_RENDER_DRIVER` (and software fallback) live.  Renderers
+  are created without vsync so limits above 60 Hz work.
+- `FPS Limit`: `20`, `30`, `60`, `120`, `165`, `200` (default 60).  Since
+  I76 draws straight to the DirectDraw primary surface (no Flip or vblank
+  wait), `i76_fps_gate()` in `display.c` paces primary draws from
+  `on_primary`; `screen.c`'s flip pacer uses the same limit for completeness.
+  Measured headless frame rates match 20/30/60/120/200 exactly at 640x480.
+- Persistence: `I76PLYR.DEF` bytes `0x5E` (`0xA0 | api id`) and `0x5F`
+  (`0x50 | fps index`), validated by the high nibble; old files default to
+  `opengl`/60.  The shell and EXE copies (`0x10477BE/BF` and `0x654B9E/9F`)
+  stay in sync; the in-game Done button also patches those bytes in the file
+  immediately so changes survive a restart without waiting for game exit.
+  Cancel/Esc restores the previous API/FPS/fullscreen state live.
+
+Verified: shell and in-game page 1/page 2 screenshots, persistence across
+restart, Cancel/Esc restore, live opengl -> vulkan -> software switching in
+windowed Xvfb (each renderer draws the game), Vulkan/OpenGL/software under
+X11 Xvfb, FPS limits 20/30/60/120/200, TRAINING, AUTO MELEE (f20=4),
+T01 -> T02 campaign smoke, and Save Bookmark; `I76_API` / `I76_FPS` env vars
+override the saved values for testing when `I76PLYR.DEF` is absent.

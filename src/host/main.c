@@ -193,6 +193,7 @@ static void on_proc_msg(uint32_t hwnd, uint32_t msg, uint32_t w, uint32_t l) {
     }
 }
 static void on_primary(void) {
+    { extern void i76_fps_gate(void); i76_fps_gate(); }
     g_frames++;
     if (i76_frames && g_frames >= i76_frames) {
         if (i76_shot) dump_shot(i76_shot);
@@ -723,6 +724,7 @@ int main(int argc, char **argv) {
     if (chdir(full) != 0) { fprintf(stderr, "cannot enter %s\n", full); return 1; }
     int bad = i76_attach_dlls();
     if (bad) { fprintf(stderr, "%d modules would not attach\n", bad); return 1; }
+    { extern void i76_display_preinit(const char *); i76_display_preinit(full); }
     if (hle_screen_open(I76_TITLE, fullscreen, i76_headless) != 0) return 1;
     { extern void i76_display_setup(const char *); i76_display_setup(full); }
     /* The shell uses the Windows cursor (LoadCursorA/SetCursor/ShowCursor), it

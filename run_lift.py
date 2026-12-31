@@ -130,24 +130,34 @@ PATCHES = {
         0x0044553C: 'MEM32(esp) = 0x447A0000u;',
         # Terrain visibility: extend the Far visibility far clip beyond 600 m.
         0x004059DE: '{ extern uint32_t i76_extend_far_clip(uint32_t); eax = i76_extend_far_clip(eax); }',
-        # Fullscreen option in Graphic Detail: row id 3 delegates to the host.
-        0x00496210: '{ if (MEM32(esp + 0x4) && MEM32(MEM32(esp + 0x4) + 0xC) == 3) { extern int i76_fullscreen_row(unsigned, unsigned); eax = (uint32_t)i76_fullscreen_row(MEM32(esp + 0x4), MEM32(esp + 0x8)); RECOMP_FLAGS_OUT(); esp += 4; { RECOMP_REGS_OUT(); return; } } }',
-        # Validate/sync the fullscreen flag after I76PLYR.DEF is loaded.
+        # Graphic Detail custom rows (Fullscreen=3, Advanced/Back=9, API=1, FPS=2)
+        # delegate to the host from the patched Clouds row handler.
+        0x00496210: '{ if (MEM32(esp + 0x4)) { unsigned _id = MEM32(MEM32(esp + 0x4) + 0xC); if (_id == 1 || _id == 2 || _id == 3 || _id == 9) { extern int i76_exe_row(unsigned, unsigned); eax = (uint32_t)i76_exe_row(MEM32(esp + 0x4), MEM32(esp + 0x8)); RECOMP_FLAGS_OUT(); esp += 4; { RECOMP_REGS_OUT(); return; } } } }',
+        # Graphic Detail form open: reset to page 1 and back up our settings.
+        0x0049574A: '{ extern void i76_exe_form_open(unsigned); i76_exe_form_open(ebx); }',
+        # Done / Cancel button hooks for API/FPS/fullscreen backup semantics.
+        0x004979A0: '{ if (eax == 4) { extern void i76_exe_done(void); i76_exe_done(); } }',
+        0x00497A30: '{ if (eax == 4 || eax == 5 || eax == 9) { extern void i76_exe_cancel(void); i76_exe_cancel(); } }',
+        # Validate/sync the fullscreen/API/FPS flags after I76PLYR.DEF is loaded.
         0x0049726F: '{ extern void i76_display_on_config_load(void); i76_display_on_config_load(); }',
     },
     'shell': {
         0x010248BB: '{ extern void i76_sync_wheel_records(void); i76_sync_wheel_records(); }',
-        # Persist fullscreen flag/magic in I76PLYR.DEF bytes 0x56/0x57/0x5D.
-        0x01017004: '{ MEM8(0x10477B6) = MEM8(esp + 0x6E); MEM8(0x10477B7) = MEM8(esp + 0x6F); MEM8(0x10477BD) = MEM8(esp + 0x75); }',
-        0x010170B4: '{ MEM8(esp + 0x66) = MEM8(0x10477B6); MEM8(esp + 0x67) = MEM8(0x10477B7); MEM8(esp + 0x6D) = MEM8(0x10477BD); }',
+        # Persist fullscreen/API/FPS in I76PLYR.DEF bytes 0x56/0x57/0x5D/0x5E/0x5F.
+        0x01017004: '{ MEM8(0x10477B6) = MEM8(esp + 0x6E); MEM8(0x10477B7) = MEM8(esp + 0x6F); MEM8(0x10477BD) = MEM8(esp + 0x75); MEM8(0x10477BE) = MEM8(esp + 0x76); MEM8(0x10477BF) = MEM8(esp + 0x77); { extern void i76_cfg_shell_loaded(void); i76_cfg_shell_loaded(); } }',
+        0x010170B4: '{ MEM8(esp + 0x66) = MEM8(0x10477B6); MEM8(esp + 0x67) = MEM8(0x10477B7); MEM8(esp + 0x6D) = MEM8(0x10477BD); MEM8(esp + 0x6E) = MEM8(0x10477BE); MEM8(esp + 0x6F) = MEM8(0x10477BF); }',
         # Graphic Detail form open: back up fullscreen; Cancel restores it.
         0x01011FE1: '{ MEM8(0x10477B9) = MEM8(0x10477B6); }',
-        0x01012E31: '{ MEM8(0x10477B6) = MEM8(0x10477B9); }',
-        # Route the menu widget chain through the host copy with the Fullscreen row.
+        0x01012E31: '{ MEM8(0x10477B6) = MEM8(0x10477B9); { extern void i76_shell_cancel(void); i76_shell_cancel(); } }',
+        0x01012E6E: '{ extern void i76_shell_done(void); i76_shell_done(); }',
+        0x01012E9F: '{ extern void i76_shell_reset(void); i76_shell_reset(); }',
+        # Route the menu widget chain through the host copy with the new rows.
         0x01012CC5: '{ extern uint32_t i76_shell_menu_build(void); MEM32(esp) = i76_shell_menu_build(); }',
         0x01012DE9: '{ extern uint32_t i76_shell_menu_chain(void); MEM32(esp) = i76_shell_menu_chain(); }',
         0x01012E0F: '{ extern uint32_t i76_shell_menu_chain(void); MEM32(esp) = i76_shell_menu_chain(); }',
         0x01012F17: '{ extern uint32_t i76_shell_menu_chain(void); MEM32(esp) = i76_shell_menu_chain(); }',
+        # Custom value-widget click (API/FPS cycle, page switch).
+        0x01011F70: '{ extern int i76_shell_widget_click(unsigned); if (i76_shell_widget_click(eax)) { RECOMP_FLAGS_OUT(); esp += 4; { RECOMP_REGS_OUT(); return; } } }',
         0x01001800: _DBG % 1,
         0x0102D650: _DBG % 2,
         0x01007310: _DBG % 3,
