@@ -106,6 +106,28 @@ PATCHES = {
         0x0044A58C: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); extern void i76_dbg_str(int, const char *); i76_dbg(72, esi, MEM32(esi + 0x14), MEM32(esi + 0x20)); i76_dbg_str(72, (const char *)ADDR(esi)); }',
         0x0044DB09: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(73, eax, edi, esi); }',
         0x0044DB85: '{ extern void i76_dbg(int, unsigned, unsigned, unsigned); i76_dbg(74, eax, ecx, edx); }',
+        # Widescreen Hor+: widen the fixed 90-degree view pushes (and the
+        # hood view's 120 degrees) for the current render aspect.
+        0x00405A00: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004069E3: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00406EB8: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00406FAF: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004070D5: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004079F6: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00407F46: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004080CB: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004083F6: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00408546: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00408696: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00408816: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004089A0: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00408BF0: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004090D0: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x00409316: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004094E7: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
+        0x004075A6: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x40060A92u); }',
+        # Rear-view mirror: 100 m far clip -> 1000 m so it shows the same world.
+        0x0044553C: 'MEM32(esp) = 0x447A0000u;',
     },
     'shell': {
         0x010248BB: '{ extern void i76_sync_wheel_records(void); i76_sync_wheel_records(); }',
@@ -166,6 +188,24 @@ def sync_x87_rounding(body):
     """
     body = _CW_MEM.sub(r'recomp_fldcw(\1);', body)
     body = _CW_INIT.sub('recomp_fldcw(0x037F);', body)
+    return body
+
+
+def i76_fixups(body):
+    """I76: let the mode enumeration callback accept widescreen/high modes."""
+    if 'RECOMP_ENTER(0x00475180u)' in body:
+        # The display init unconditionally disables mode index 6 (480x360);
+        # keep it selectable for the replacement 1280x720 mode.
+        body = body.replace('    MEM32(0x4F9EB0) = 0; /* 0x00475312: mov dword ptr [0x4f9eb0], 0 */',
+                            '    /* I76: keep resolution index 6 selectable (1280x720) */')
+    if 'RECOMP_ENTER(0x00475350u)' in body:
+        body = body.replace('_flag_b = (uint32_t)(0x400u);', '_flag_b = (uint32_t)(0x1000u);')
+        body = body.replace('_flag_b = (uint32_t)(0x300u);', '_flag_b = (uint32_t)(0x1000u);')
+        # match the display size only; render size is independent (capped at 2048x1024)
+        body = body.replace('_flag_a = (uint32_t)(edi); _flag_b = (uint32_t)(MEM32(eax));',
+                            '_flag_a = (uint32_t)(edi); _flag_b = _flag_a;')
+        body = body.replace('_flag_a = (uint32_t)(esi); _flag_b = (uint32_t)(MEM32(eax + 0x4));',
+                            '_flag_a = (uint32_t)(esi); _flag_b = _flag_a;')
     return body
 
 
@@ -307,6 +347,7 @@ def lift_module(m, out, idx, entries, log):
                         else 'void %s(void) { }\n' % name)
                 body = apply_patches(body, {va: c for va, c in patches.items() if reached and va in reached})
                 body = sync_x87_rounding(body)
+                body = i76_fixups(body)
             except Exception as e:                  # noqa: BLE001
                 body = '/* ERROR %s: %s */\nvoid %s(void) { RECOMP_NOT_LIFTED(0x%08Xu); }\n' % (name, e, name, addr)
                 st['errors'] += 1

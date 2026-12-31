@@ -16,11 +16,12 @@ generated source either (the lifted C is written to the gitignored
 |---|---|
 | Lift | `I76.EXE` + `I76SHELL.DLL` + `STRLKUP.DLL` + `ZDX5DRAW.DLL`: 6,787 functions, 0 lift errors |
 | Boot | CRT, CD checks (CD1/CD2 volume labels), DirectDraw 640x480x8, DirectSound, GDI fonts |
+| Display | Widescreen and high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800, 1024x768, 640x480), selectable from the shell's and the in-game Graphic Detail menus. First start detects the desktop mode, sizes the window to its shape and sets graphics options to high. Hor+ widescreen FOV, scaled/centred HUD, and a rear-view mirror that shows distant terrain |
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
 | Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), BUILD AND REPAIR FORM, and Save/Load Bookmark screens (save writes `savegame.dir` / `save*.cmp`; load restores the saved inventory/salvage state), with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
-| 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at 1024x768x8, and keyboard driving controls respond (keypad arrows, dedicated arrow keys or W/A/S/D to drive, Space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md`. The in-game Options Menu (Esc) draws its labels/prices, and guest x87 rounding-mode sync removes the horizontal span seams in the 3D view |
+| 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at the selected display mode (up to 1920x1080 / 1920x1200), and keyboard driving controls respond (keypad arrows, dedicated arrow keys or W/A/S/D to drive, Space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md`. The in-game Options Menu (Esc) draws its labels/prices, and guest x87 rounding-mode sync removes the horizontal span seams in the 3D view |
 | Campaign, missions | Full 17-trip campaign works end-to-end — TRIP -> NEW TRIP plays T01; mission success returns to post-mission salvage (with the Save Bookmark reminder modal after later trips), opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02 ... T17). The special T12 -> T13 "YOU ARE UNCONSCIOUS" transition is fixed, the T16 CHOOSE YOUR VEHICLE screen starts T17, and finishing T17 rolls the ending credits. Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Natural MELEE -> AUTO MELEE -> SCENARIO/INSTANT MELEE opens the entry form (f20=4); the f20=5 promotion is the multiplayer/comm path, not yet verified; see `docs/NOTES.md` |
 
 Scripted headless input for testing:
@@ -30,6 +31,24 @@ I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:
   ./build/i76 --game game --run --headless --watchdog 7
 ```
 
+## Display modes
+
+The Graphic Detail menu (in the front end and in the in-game Esc menu) cycles
+through `1920x1080`, `1920x1200`, `1600x900`, `1280x720`, `1280x800`,
+`1024x768` and `640x480`; the choice is saved in `I76PLYR.DEF`.
+
+On first start (no `I76PLYR.DEF`) the port detects the desktop resolution and
+picks the matching mode, sizes the window to the desktop's shape (capped at
+1600x1000), and fills the graphics presets with high settings (Visibility
+FAR, all texture/cloud options on, Terrain/Object/Shadow detail HIGH, Rear
+Mirror HIGH). To test a first-start mode without changing the desktop, set
+`I76_RES=1`..`7` (mode index) with `I76PLYR.DEF` absent.
+
+The game's software rasteriser caps its render surface at 2048x1024, so the
+1920x1080 mode renders at 1824x1024 and 1920x1200 renders at 1632x1020; the
+game's own 8bpp stretch blit fills the display surface. Widescreen modes use
+a Hor+ field of view, and the HUD is scaled and centred.
+
 ## Known issues
 
 - During the first ~20-25 s of mission time the opening mission script polls
@@ -38,6 +57,9 @@ I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:
 - MULTI MELEE / the entry form's f20=5 network-session start is not yet
   supported (single-player TRAINING, NEW TRIP and AUTO MELEE work via f20=2
   and f20=4).
+- The software rasteriser's 2048x1024 span limit caps rendering below the
+  display mode on the two largest modes; 4K and ultrawide resolutions are not
+  offered.
 
 ## Outside CD-ROM drives
 
@@ -99,6 +121,8 @@ Tab reverses and Z is the handbrake. Esc opens the Options Menu.
 | `src/host/fpu.c` | `recomp_fldcw`: syncs guest x87 rounding mode to host `fesetround` |
 | `src/host/keys.c` | SDL key hook: keypad scan codes plus arrow/WASD driving in missions |
 | `src/host/main.c` | the host program, screenshots, frame pump |
+| `src/host/display.c` | resolution mode table/labels, HUD layout rebuild, Hor+ FOV/aspect, first-start detection and high presets |
 | `tools/patch_gdidc.py` | build-dir 8bpp GDI text patch for pcrecomp `gdidc.c` |
+| `tools/patch_screen.py` | build-dir initial SDL window sizing to the desktop shape for pcrecomp `screen.c` |
 
 Based on pcrecomp and the port layout of cncr-recomp / ts-recomp.

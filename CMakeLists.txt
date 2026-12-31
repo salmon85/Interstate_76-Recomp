@@ -58,9 +58,21 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/tools/patch_gdidc.py" "${HLE}/gdidc.c")
 list(FILTER HLE_SOURCES EXCLUDE REGEX "gdidc\\.c$")
 list(APPEND HLE_SOURCES "${HLE_GDI_SRC}")
+# I76: size the initial SDL window to the desktop's shape (widescreen modes).
+set(HLE_SCREEN_SRC "${CMAKE_BINARY_DIR}/screen_i76.c")
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/patch_screen.py" "${HLE}/screen.c" "${HLE_SCREEN_SRC}"
+  RESULT_VARIABLE _screen_patch_rc)
+if(NOT _screen_patch_rc EQUAL 0)
+  message(FATAL_ERROR "tools/patch_screen.py failed (${_screen_patch_rc})")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_SOURCE_DIR}/tools/patch_screen.py" "${HLE}/screen.c")
+list(FILTER HLE_SOURCES EXCLUDE REGEX "screen\\.c$")
+list(APPEND HLE_SOURCES "${HLE_SCREEN_SRC}")
 
 add_executable(i76
-  src/host/main.c src/host/loader.c src/host/shims.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c src/host/keys.c
+  src/host/main.c src/host/loader.c src/host/shims.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c src/host/keys.c src/host/display.c
   ${HLE_SOURCES} pcrecomp/runtime/cdda/cdda.c)
 target_include_directories(i76 PRIVATE src/host ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32 ${PCRECOMP}/runtime/cdda)
 target_compile_definitions(i76 PRIVATE ${I76_RECOMP_DEFS})

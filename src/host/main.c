@@ -350,6 +350,7 @@ static void i76_pump(void) {
         fprintf(stderr, "[host] after a90: block=%u workcount=%u\n", MEM32(0x10581DC), MEM32(0x10CC4F8));
     }
     if (!g_start_ms) g_start_ms = hle_ticks_ms();
+    { extern void i76_display_update_aspect(void); i76_display_update_aspect(); }
     {   /* experiment: load the shell's base vehicle .vcf through the game service
          * the same way sub_01001A90 does (I76_LOAD_VPP=ms) */
         static int did_vpp;
@@ -723,6 +724,7 @@ int main(int argc, char **argv) {
     int bad = i76_attach_dlls();
     if (bad) { fprintf(stderr, "%d modules would not attach\n", bad); return 1; }
     if (hle_screen_open(I76_TITLE, fullscreen, i76_headless) != 0) return 1;
+    { extern void i76_display_setup(const char *); i76_display_setup(full); }
     /* The shell uses the Windows cursor (LoadCursorA/SetCursor/ShowCursor), it
      * does not draw one into the framebuffer: show the host's cursor while the
      * game's ShowCursor count says visible. */

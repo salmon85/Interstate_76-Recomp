@@ -19,4 +19,8 @@
 - [x] Fix low FPS by dropping `-DGEN_OPT=-O0` from the build instructions; default `-O1` runs ~150 fps headless
 - [x] Re-verify TRAINING, AUTO MELEE (f20=4) and T01->T02 campaign flow after the rendering/optimization fixes
 - [x] Fix driving controls: supply keypad scan codes in the SDL key hook and map arrows/WASD to plain driving keys in missions
+- [x] Add widescreen/high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800) with Hor+ FOV, scaled/centred HUD, and patched shell + EXE Graphic Detail resolution lists
+- [x] Detect desktop resolution on first start, size the window to the desktop shape, and default first-run graphics settings to high
+- [x] Improve rear-view mirror: high default detail and 1000 m far clip
+- [x] Verify all display modes, shell/in-game Graphic Detail cycling, TRAINING, AUTO MELEE (f20=4), T01->T02 campaign smoke, Save/Load Bookmark, controls and mirror at 1920x1080
 - [ ] Implement MULTI MELEE / f20=5 network-session path

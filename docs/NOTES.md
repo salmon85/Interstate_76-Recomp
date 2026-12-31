@@ -1214,3 +1214,105 @@ Verified in a real SDL/X11 window (Xvfb + xdotool): KP_8, Up and W each
 accelerate the car in TRAINING; headless `kp8` + `kp4` + `space` test turns
 the car and fires (30 CAL MG ammo 2000 -> 1951).  Driving via `I76_AUTO`
 remains unchanged.
+
+## Widescreen/high-resolution modes, first-start defaults and rear-view mirror
+
+### Resolution table and labels
+
+The EXE's resolution table is at `0x4F9E08`, stride `0x1C`, with 8 menu
+entries (indices 1..7; entry 0 is unused/error).  Fields: `+0x00` available
+flag, `+0x0C` display width, `+0x10` display height, `+0x14` render width,
+`+0x18` render height.  Entries 8/9 (`0x4F9EE8`/`0x4F9F04`) are internal
+640x480-display / 320x200-or-240-render templates.  Label pointers are at
+`0x4FC790` (entries 1..7 static in the EXE; entry 0 is replaced at runtime by
+`0x0049834C`).  `I76SHELL.DLL`'s front-end Graphic Detail menu has its own
+label pointer array at `0x1046C50` (entry 0 "Error!!"), which the port points
+at the same new labels.
+
+`src/host/display.c` replaces entries 1..7 with:
+
+| index | display | render | label |
+|---|---|---|---|
+| 1 | 1920x1080 | 1824x1024 | 1920x1080 |
+| 2 | 1920x1200 | 1632x1020 | 1920x1200 |
+| 3 | 1024x768 | 1024x768 | 1024x768 |
+| 4 | 1600x900 | 1600x900 | 1600x900 |
+| 5 | 640x480 | 640x480 | 640x480 |
+| 6 | 1280x720 | 1280x720 | 1280x720 |
+| 7 | 1280x800 | 1280x800 | 1280x800 |
+
+The render surface is capped at 2048x1024 because the software rasteriser
+packs a span into one dword (11-bit x, 11-bit length, 10-bit y); the two
+largest display modes render at the largest 8-pixel-aligned size inside that
+cap and the game's own 8bpp stretch blit fills the display surface.
+
+Two generated-code fixups in `run_lift.py` `i76_fixups()` make the new modes
+selectable:
+
+- `sub_00475350` (the `EnumDisplayModes` callback) rejects sizes above
+  1024x768 (`0x400`/`0x300`) and requires the render size to equal the display
+  size.  The fixup raises both limits to `0x1000` and matches the display
+  width/height only; the callback marks the matching entry's `+0x00` flag.
+- `sub_00475180` (display init) unconditionally clears index 6's availability
+  (`mov dword ptr [0x4f9eb0], 0` at `0x00475312`, disabling the original
+  480x360 mode).  The fixup removes that store so index 6 stays selectable
+  for 1280x720.  `sub_004970F0` still falls back to the first available entry
+  when the saved index is unavailable.
+
+The HUD layout tables at `0x4F67D8..0x4F6FD8` (nine tables, 8 entries of
+`0x20` bytes, indexed by the resolution index `[0x5DD360]`) are rebuilt for
+the changed indices (1,2,4,6,7) from the 640x480 layout (index 5): positions
+are scaled by `render_h / 480` and centred horizontally; sprite scale `sx` is
+multiplied by `4H / (3W)` so the 4:3-authored HUD art keeps its proportions
+in widescreen.
+
+### Hor+ widescreen FOV
+
+The 17 fixed 90-degree FOV pushes (`0x3FC90FDA`) and the hood-view 120-degree
+push (`0x40060A92`) are routed through host `i76_fov_bits()` via `PATCHES` in
+`run_lift.py`; it widens the base horizontal FOV for the current render aspect
+with `2*atan(0.75*D*tan(base/2))`.  `i76_display_update_aspect()` (called
+every pump) sets the aspect constant at `0x4BC510` to `4/D` and raises the
+FOV clamp at `0x4BE5AC` to cover the widest 120-degree expanded FOV.
+
+### First-start detection, presets and window sizing
+
+`i76_display_setup()` runs after `hle_screen_open()`: it reads the desktop
+mode via `hle_screen_desktop()` and picks 1920x1080 for 16:9 desktops
+>=1600x900, 1280x720 for >=1280x720, 1920x1200 for 16:10 >=1600x1000,
+1280x800 for >=1280x720, 1024x768 for 4:3 >=1024x768, else 640x480.
+`I76_RES=1..7` overrides the first-start default for testing (it does not
+override an existing `I76PLYR.DEF`).  On first start (no `I76PLYR.DEF`) the
+four CPU presets at `0x4FE200` (4 x 16 bytes) are filled with high settings:
+`[res, 1,1,1,1,1, 2,2, 1,1, 2, 1, 3,2, 1, 1]` (Visibility FAR, Clouds /
+Horizon / Terrain Textures ON, Terrain Resolution/Detail HIGH, Object Detail
+HIGH, Shadow Detail HIGH, Ext. Instrum Disp ON, Rear Mirror HIGH).  The game
+saves `I76PLYR.DEF` (96 bytes, mode index at `+0x40`).  `tools/patch_screen.py`
+produces a build-dir copy of pcrecomp's `screen.c` that sizes the initial SDL
+window to the desktop's shape (80%, capped at 1600x1000).
+
+### Rear-view mirror
+
+Rear Mirror now defaults to HIGH (level 2: terrain, roads, clouds) via the
+first-start preset, and the mirror's far clip plane is raised from 100 m to
+1000 m (`0x447A0000`) at `0x0044553C` in `run_lift.py` `PATCHES`, so the
+mirror shows distant terrain and scenery instead of a short 100 m band.
+
+### Verification
+
+- All seven modes tested via `I76_RES` first-start: each writes its index to
+  `I76PLYR.DEF` `+0x40`, calls `SetDisplayMode` at the matching display size,
+  and renders (`[frame]` lines at the expected dimensions).
+- Shell Graphic Detail resolution list cycles through the new labels
+  (1920X1080, 1920X1200, 1280X720, 1280X800 verified on screen), Done saves
+  the index (`0x40` = 02/06/07) and the next start uses that mode.
+- In-game Esc -> Graphic Detail shows `1920X1080` and cycles to `1920X1200`
+  (the EXE menu reads the patched `0x4FC790` labels).
+- Windowed Xvfb first start: 1920x1080 desktop -> `[display] ... default mode
+  1`, window 1536x864; 1920x1200 desktop -> mode 2, window 1536x960.
+- Headless 1920x1080 TRAINING runs ~50 fps; cockpit/HUD/mirror correct,
+  driving/firing works (ammo 2000 -> 1980), and the mirror shows distant
+  hills/terrain.  AUTO MELEE (f20=4) and T01 -> salvage -> BRF -> T02 smoke
+  (two 1920x1080 mode sets) pass, as do Save/Load Bookmark and the existing
+  controls.  Test-generated `I76PLYR.DEF`, save files and runtime artifacts
+  were removed afterwards.
