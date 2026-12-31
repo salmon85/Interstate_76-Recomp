@@ -197,15 +197,25 @@ static void msg_PostMessageA(void) {
  * queue would stall with a button-down still pending. Run the queue from
  * here too. */
 void i76_auto_tick(void);
-static void u_GetCursorPos_tick(void) {
+/* The shell's modal dialogs (Save Bookmark name entry, overwrite YES/NO,
+ * "leave field salvage" YES/NO) poll GetCursorPos / GetAsyncKeyState in a
+ * tight loop without pumping the window message queue.  In a real SDL
+ * window that leaves SDL's event queue undrained, so the mouse and keyboard
+ * appear dead and the game looks frozen.  Drain SDL events (and the scripted
+ * input queue) on every poll. */
+static void u_poll_pump(void) {
+    hle_screen_pump();
     i76_auto_tick();
+}
+static void u_GetCursorPos_tick(void) {
+    u_poll_pump();
     int x = 0, y = 0;
     hle_input_position(&x, &y);
     if (A32(0)) { MEM32(A32(0)) = (uint32_t)x; MEM32(A32(0) + 4) = (uint32_t)y; }
     RET(1, 1);
 }
 static void u_GetAsyncKeyState_tick(void) {
-    i76_auto_tick();
+    u_poll_pump();
     uint32_t vk = A32(0) & 0xFF;
     static uint8_t prev[256], hit[256];
     int down = (hle_input_vk(vk) & 0x80) != 0;
@@ -214,6 +224,12 @@ static void u_GetAsyncKeyState_tick(void) {
     uint32_t r = (down ? 0x8000u : 0u) | (hit[vk] ? 1u : 0u);
     hit[vk] = 0;
     RET(r, 1);
+}
+static void u_GetKeyState_tick(void) {
+    u_poll_pump();
+    uint32_t vk = A32(0) & 0xFF;
+    int down = (hle_input_vk(vk) & 0x80) != 0;
+    RET(down ? 0xFF80u : 0u, 1);
 }
 static void msg_SendMessageA(void) {
     uint32_t h = A32(0), m = A32(1), w = A32(2), l = A32(3);
@@ -304,6 +320,7 @@ const win32hle_shim i76_shims[] = {
     { "GetTickCount", k_GetTickCount_rel }, { "timeGetTime", k_GetTickCount_rel },
     { "HeapAlloc", k_HeapAlloc_zero },
     { "GetCursorPos", u_GetCursorPos_tick }, { "GetAsyncKeyState", u_GetAsyncKeyState_tick },
+    { "GetKeyState", u_GetKeyState_tick },
 
     /* anetdll (all __cdecl: pop no arguments) */
     { "anetdll.dll#1", a_fail_0 }, { "dpCreate", a_fail_0 }, { "dpDestroy", a_ok_0 },

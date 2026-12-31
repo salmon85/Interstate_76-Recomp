@@ -126,8 +126,7 @@ PATCHES = {
         0x00409316: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
         0x004094E7: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x3FC90FDAu); }',
         0x004075A6: '{ extern uint32_t i76_fov_bits(uint32_t); MEM32(esp) = i76_fov_bits(0x40060A92u); }',
-        # Rear-view mirror: 100 m far clip -> 1000 m so it shows the same world.
-        0x0044553C: 'MEM32(esp) = 0x447A0000u;',
+        # Rear-view mirror far clip is set in REPLACE (2500 m).
         # Terrain visibility: extend the Far visibility far clip beyond 600 m.
         0x004059DE: '{ extern uint32_t i76_extend_far_clip(uint32_t); eax = i76_extend_far_clip(eax); }',
         # Graphic Detail custom rows (Fullscreen=3, Advanced/Back=9, API=1, FPS=2)
@@ -140,6 +139,12 @@ PATCHES = {
         0x00497A30: '{ if (eax == 4 || eax == 5 || eax == 9) { extern void i76_exe_cancel(void); i76_exe_cancel(); } }',
         # Validate/sync the fullscreen/API/FPS flags after I76PLYR.DEF is loaded.
         0x0049726F: '{ extern void i76_display_on_config_load(void); i76_display_on_config_load(); }',
+        # --- frame-rate independence / 20 Hz physics & AI parity ---
+        0x004039B8: '{ i76_engine_frame_after(); }',
+        0x0046384C: '{ i76_engine_set_far(1); }',
+        0x0046384E: '{ i76_engine_set_far(0); }',
+        0x00463800: '{ i76_tick_pre(MEM32(esp + 8u)); }',
+        0x00463948: '{ i76_tick_post(esi); }',
     },
     'shell': {
         0x010248BB: '{ extern void i76_sync_wheel_records(void); i76_sync_wheel_records(); }',
@@ -190,6 +195,153 @@ PATCHES = {
 }
 
 
+
+# Lines replaced outright (by instruction VA) instead of patched after the
+# instruction. Used for call sites whose target is wrapped/gated or whose
+# x86 instruction is replaced by a host-driven equivalent.
+_SND = ('{ if (i76_sound_gate(MEM32(esp), MEM32(esp + 4u))) { RECOMP_CALL(sub_00423230); } else { eax = 0; } }')
+_RADAR = ('{ if (i76_radar_gate()) { RECOMP_CALL(sub_004250F0); } else { eax = 0; } }')
+_HAZIMP = ('{ if (i76_tick20()) { RECOMP_CALL(sub_004A7190); } }')
+_AIFIRE = ('{ uint32_t _rec = MEM32(esp + 0x1Cu); '
+           'if (i76_aifire_should_call(_rec)) { RECOMP_CALL(sub_00418200); i76_aifire_store(_rec, (int)eax); } '
+           'else { eax = (uint32_t)i76_aifire_result(_rec); } }')
+_AIEASE = ('{ uint32_t _o = MEM32(esp); i76_ai_ease_pre(_o); RECOMP_CALL(sub_00410170); i76_ai_ease_post(_o); }')
+_SMOKE = r'''{ if (i76_tick20()) { RECOMP_CALL(sub_004414A0); }
+  else if (MEM32(0x52BA34u)) {
+    uint32_t _cam = MEM32(esp); float _t = i76_smoke_t();
+    for (uint32_t _p = MEM32(0x52BA30u); _p; _p = MEM32(_p + 0x40u)) {
+      if ((int32_t)MEM32(_p + 4u) >= 20) continue;
+      double _sv[3];
+      for (int _k = 0; _k < 3; _k++) {
+        memcpy(&_sv[_k], (uint8_t*)ADDR(_p + 0x28u) + _k * 8, 8);
+        float _v; memcpy(&_v, (uint8_t*)ADDR(_p + 0x10u) + _k * 4, 4);
+        double _d = _sv[_k] + (double)(_v * _t);
+        memcpy((uint8_t*)ADDR(_p + 0x28u) + _k * 8, &_d, 8);
+      }
+      PUSH32(esp, _p); PUSH32(esp, _cam); RECOMP_CALL(sub_00441930); esp += 8;
+      for (int _k = 0; _k < 3; _k++) memcpy((uint8_t*)ADDR(_p + 0x28u) + _k * 8, &_sv[_k], 8);
+    }
+  } }'''
+_TRAILS = r'''{ if (i76_tick20()) { RECOMP_CALL(sub_00442BA0); }
+  else {
+    uint32_t _head = MEM32(0x52BAE8u); float _saved[256]; int _n = 0;
+    if (_head) {
+      float _now = *(float*)ADDR(0x5A7E74u), _lim = _now + 2.0f; _lim += _lim * 1e-6f;
+      uint32_t _r = _head;
+      do { float _e = *(float*)ADDR(_r + 0xCu);
+        if (_n < 256) { _saved[_n++] = _e; if (_e >= _now && _e < _lim) *(float*)ADDR(_r + 0xCu) = _lim; }
+        _r = MEM32(_r);
+      } while (_r && _r != _head);
+    }
+    RECOMP_CALL(sub_00442BA0);
+    if (_n) { int _i = 0; uint32_t _r = _head;
+      do { if (_i < _n) *(float*)ADDR(_r + 0xCu) = _saved[_i++]; _r = MEM32(_r); }
+      while (_r && _r != _head && _i < _n);
+    }
+  } }'''
+_HAZSTEP = ('{ if (i76_hazard_step_begin()) { RECOMP_CALL(sub_%s); i76_hazard_step_end(); } else { eax = 1; } }')
+_CANISTER = ('{ int _m = i76_canister_step_pre(MEM32(esp)); '
+             'if (_m) { RECOMP_CALL(sub_004AC800); if (_m == 2) i76_hazard_step_end(); } else { eax = 1; } }')
+_HUDQUAD = ('{ i76_hud_quad_pre(MEM32(esp), MEM32(esp + 4u), MEM32(esp + 8u)); RECOMP_CALL(sub_004260D0); }')
+_HUDGAUGE = ('{ i76_hud_gauge_pre(); RECOMP_CALL(sub_0045B450); i76_hud_gauge_post(); }')
+_STEP_FIXED = ('{ if (i76_stepper_begin(MEM32(esp + 4u))) { RECOMP_FLAGS_OUT(); esp += 4; { RECOMP_REGS_OUT(); return; } } '
+               'fp_push(*(float*)&MEM32(0x4FE420)); }')
+_CAM = ('{ i76_cam_pre(); RECOMP_ICALL(MEM32(0x4C2720)); i76_cam_post(); }')
+_REND = ('{ i76_render_pre(); RECOMP_CALL(sub_00401C90); i76_render_post(); }')
+REPLACE = {
+    'game': {
+        0x0049CC20: _STEP_FIXED,
+        0x00403E16: _CAM,
+        0x0046391F: _CAM,
+        0x00403E69: _REND,
+        0x004A405E: _SND, 0x004A40AD: _SND, 0x0043D54D: _SND, 0x0043D590: _SND,
+        0x0043D5EC: _SND, 0x0043D62B: _SND,
+        0x004605EE: _RADAR, 0x004608F1: _RADAR,
+        0x004A5A0E: ('{ if (i76_wmiss_gate()) { RECOMP_CALL(sub_004250F0); } else { eax = 0; } }'),
+        0x00401CEC: ('{ if (i76_tick20()) { RECOMP_CALL(sub_00443E90); } }'),
+        0x00401FCC: ('{ if (i76_tick20()) { RECOMP_CALL(sub_00443E90); } }'),
+        0x00401E23: ('{ i76_flame_dmg_ok(i76_tick20()); RECOMP_CALL(sub_00443FC0); i76_flame_dmg_ok(0); }'),
+        0x004020E8: ('{ i76_flame_dmg_ok(i76_tick20()); RECOMP_CALL(sub_00443FC0); i76_flame_dmg_ok(0); }'),
+        0x004357C3: ('{ if (i76_flame_dmg_allowed()) { RECOMP_CALL(sub_004A8240); } }'),
+        0x0044471D: ('{ if (i76_flame_dmg_allowed()) { RECOMP_CALL(sub_0049EAD0); } }'),
+        0x00401E50: _SMOKE, 0x0040211A: _SMOKE,
+        0x00401E35: _TRAILS, 0x004020FF: _TRAILS,
+        0x004A44CA: ('{ if (i76_tick20() || MEM32(esp + 0xCu)) { RECOMP_CALL(sub_004A4E40); } }'),
+        0x00414F75: _AIFIRE, 0x00462BFB: _AIFIRE, 0x00462C3E: _AIFIRE,
+        0x0041B698: ('{ if (i76_tickai()) { RECOMP_CALL(sub_0041ABF0); } else { eax = 0; } }'),
+        0x0041D286: ('eax = (uint32_t)i76_ai_backaway_stamp();'),
+        0x00462C0F: ('{ if (i76_tickai()) { RECOMP_ICALL(MEM32(0x4BC20C)); } else { eax = 0; } }'),
+        0x0041F5D4: ('{ if (i76_tickai()) { RECOMP_ICALL(MEM32(0x4BC20C)); } else { eax = 1; } }'),
+        0x0041DACC: ('{ if (i76_tickai()) { RECOMP_ICALL(MEM32(0x4BC20C)); } else { eax = 1; } }'),
+        0x00420DD0: ('{ uint32_t _ai = MEM32(esp); if (!i76_tickai() && _ai && MEM32(_ai + 0x84u) == 1u) { eax = 1; } '
+                     'else { RECOMP_CALL(sub_0040F1E0); } }'),
+        0x0041F7B7: ('i76_skid_hb_enter(edx);'),
+        0x0041F839: ('i76_skid_hb_release(ecx);'),
+        0x0041C733: _AIEASE, 0x0041DBFE: _AIEASE, 0x0041DCAC: _AIEASE, 0x0041DE96: _AIEASE,
+        0x0041DF44: _AIEASE, 0x0041E9E8: _AIEASE, 0x0041EA79: _AIEASE, 0x0041F847: _AIEASE,
+        0x004AACA0: ('{ i76_radar_turn_pre(esp); RECOMP_CALL(sub_00494460); }'),
+        0x004AB400: ('{ i76_radar_turn_pre(esp); RECOMP_CALL(sub_00494460); }'),
+        0x004AA27F: _HAZIMP, 0x004AA559: _HAZIMP,
+        0x004A08EC: _HAZSTEP % '004AA150', 0x004A0900: _HAZSTEP % '004AA2D0', 0x004A0914: _HAZSTEP % '004AA450',
+        0x004A0856: _CANISTER,
+        0x0045B8A0: ('{ i76_hud_quad_pre(MEM32(esp), MEM32(esp + 4u), MEM32(esp + 8u)); RECOMP_CALL(sub_00471FD0); }'),
+        0x0045B517: ('{ i76_hud_rect_pre(esp); RECOMP_CALL(sub_0047A220); }'),
+        0x0045B87A: _HUDQUAD,
+        0x0045C0D1: _HUDGAUGE,
+        0x0045C634: ('{ if (i76_clutter_pool_full()) { eax = 1; } else { RECOMP_CALL(sub_00472C10); } }'),
+        0x004904CD: ('{ if (i76_road_node_overflow(ecx)) goto L_00490578; eax = MEM32(0x654388u); }'),
+        0x0048F9B5: ('PUSH32(esp, i76_clutter_pool_size());'),
+        0x0048F9D6: ('PUSH32(esp, i76_road_pool_size());'),
+        0x0049308A: ('MEM32(0x4FAD24u) = i76_terrain_lod_b(0x3B2AAAABu);'),
+        0x00493094: ('MEM32(0x4FAD20u) = i76_terrain_lod_a(0x41800000u);'),
+        0x004930A5: ('MEM32(0x4FAD20u) = i76_terrain_lod_a(0x42200000u);'),
+        0x004930AF: ('MEM32(0x4FAD24u) = i76_terrain_lod_b(0x3AE353F8u);'),
+        0x004930BB: ('MEM32(0x4FAD20u) = i76_terrain_lod_a(0x40CCCCCDu);'),
+        0x004930C5: ('MEM32(0x4FAD24u) = i76_terrain_lod_b(0x3B800000u);'),
+        0x00492458: ('eax = eax * i76_terrain_tex_mul5();'),
+        0x0046A333: 'fp_push((double)i76_engine_substep_dt());',
+        0x00443FCA: 'fp_push((double)i76_step20_dt());',
+        0x004414B9: 'fp_push((double)i76_step20_dt());',
+        0x0040FA15: 'fp_push((double)i76_ai_gain_rate());',
+        0x0040FA8D: 'fp_push((double)i76_ai_gain_rate());',
+        0x0040FED9: 'fp_push((double)i76_ai_gain_dt());',
+        0x0043A562: 'fp_push((double)i76_ai_gain_dt());',
+        0x0041B58F: 'fp_push((double)i76_ai_gain_rate());',
+        0x0041B5AB: 'fp_push((double)i76_ai_gain_rate());',
+        0x0041A54E: 'fp_push((double)i76_ai_gain_dt());',
+        0x0041A047: 'fp_push((double)i76_ai_gain_dt());',
+        0x004349DA: 'fp_push((double)i76_coll_dt());',
+        0x00434C70: 'fp_push((double)i76_coll_dt());',
+        0x0043F9E1: 'fp_push((double)i76_coll_dt());',
+        0x0043E1C8: 'fp_push((double)i76_coll_accept_dt());',
+        0x0043EC6A: 'fp_push((double)i76_coll_accept_dt());',
+        0x00403A12: '{ i76_coll_pass_enter(); RECOMP_CALL(sub_004349C0); i76_coll_pass_leave(); }',
+        0x00434CCF: '{ i76_coll_shapes_pre(esp); RECOMP_CALL(sub_0043F510); i76_coll_shapes_post((int)eax); }',
+        0x00434CF1: '{ i76_coll_shapes_pre(esp); RECOMP_CALL(sub_0043F510); i76_coll_shapes_post((int)eax); }',
+        0x00434D7E: '{ if (!i76_coll_dup()) { RECOMP_CALL(sub_004231F0); } else { eax = 0; } }',
+        0x00434EBC: '{ if (!i76_coll_dup()) { RECOMP_CALL(sub_004231F0); } else { eax = 0; } }',
+        0x004644BC: '{ if (!i76_coll_dup()) { RECOMP_CALL(sub_004A7C80); } else { eax = 1; } }',
+        0x0046F8D4: '{ if (!i76_coll_dup()) { RECOMP_CALL(sub_004A7C80); } else { eax = 1; } }',
+        0x0044553C: 'PUSH32(esp, 0x451C4000u);',
+    },
+}
+
+def apply_replacements(body, repl):
+    for va, c in repl.items():
+        tag = '/* 0x%08X:' % va
+        k = body.find(tag)
+        if k == -1:
+            continue
+        ls = body.rfind('\n', 0, k) + 1
+        le = body.find('\n', k)
+        if le == -1:
+            le = len(body)
+        line = body[ls:le]
+        if tag not in line:
+            continue
+        body = body[:ls] + '    ' + c + '\n' + body[le + 1:]
+    return body
+
 def apply_patches(body, patches):
     for va, c in patches.items():
         tag = '/* 0x%08X:' % va
@@ -233,6 +385,28 @@ def i76_fixups(body):
                             '_flag_a = (uint32_t)(edi); _flag_b = _flag_a;')
         body = body.replace('_flag_a = (uint32_t)(esi); _flag_b = (uint32_t)(MEM32(eax + 0x4));',
                             '_flag_a = (uint32_t)(esi); _flag_b = _flag_a;')
+    # --- frame-rate / detail / control parity (global lifted-C replacements) ---
+    body = body.replace('MEM32(edi + 0xEC) = ecx; /* 0x0044F4CF',
+                        'MEM32(edi + 0xEC) |= ecx; /* 0x0044F4CF')
+    body = body.replace('MEM32(edi + 0x100) = edx; /* 0x0044F4DC',
+                        'MEM32(edi + 0x100) |= edx; /* 0x0044F4DC')
+    body = body.replace('fp_push(*(float*)&MEM32(0x4BC4C4)); /* 0x00405461',
+                        'fp_push((double)i76_rate_cloud_u()); /* 0x00405461')
+    body = body.replace('fp_push(*(float*)&MEM32(0x4BC500)); /* 0x00405484',
+                        'fp_push((double)i76_rate_cloud_v()); /* 0x00405484')
+    body = body.replace('_ST(0) *= (double)*(float*)ADDR(0x4BC528);',
+                        '_ST(0) *= (double)i76_rate_cam();')
+    body = body.replace('_ST(0) *= (double)*(float*)ADDR(0x4BC5AC);',
+                        '_ST(0) *= (double)i76_rate_zoom();')
+    body = body.replace('_ST(0) *= (double)*(float*)ADDR(0x4BD8F4);',
+                        '_ST(0) *= (double)i76_rate_thr_up();')
+    body = body.replace('_ST(0) *= (double)*(float*)ADDR(0x4BD8F8);',
+                        '_ST(0) *= (double)i76_rate_thr_dn();')
+    body = body.replace('eax = 0x004F7194u;', 'eax = i76_clutter_table_start();')
+    body = body.replace('_flag_b = (uint32_t)(0x004F71DCu);',
+                        '_flag_b = (uint32_t)i76_clutter_table_end();')
+    body = body.replace('if (TEST_Z(_flag_a, _flag_b)) goto L_004917B0; /* 0x004912F8',
+                        'if (TEST_Z(_flag_a, _flag_b) || i76_terrain_vertex_over()) goto L_004917B0; /* 0x004912F8')
     return body
 
 
@@ -372,6 +546,7 @@ def lift_module(m, out, idx, entries, log):
                     log(f'[{m.name}] {name} catches, but has no landing pad')
                 body = (lift_function_linear(lifter, name, insns, leaders, addr, eh_resume=eh) if insns
                         else 'void %s(void) { }\n' % name)
+                body = apply_replacements(body, {va: c for va, c in REPLACE.get(m.name, {}).items() if reached and va in reached})
                 body = apply_patches(body, {va: c for va, c in patches.items() if reached and va in reached})
                 body = sync_x87_rounding(body)
                 body = i76_fixups(body)
@@ -462,6 +637,43 @@ def main():
                 'void recomp_fldcw(uint16_t cw);\n'
                 'void recomp_not_lifted(uint32_t va);\n'
                 '#define RECOMP_NOT_LIFTED(va) recomp_not_lifted(va)\n\n'
+                '/* host hooks called from patched lifted code */\n'
+                'void i76_engine_frame_after(void);\n'
+                'int i76_stepper_begin(uint32_t);\n'
+                'void i76_engine_set_far(int);\n'
+                'float i76_engine_substep_dt(void);\n'
+                'void i76_tick_pre(uint32_t); void i76_tick_post(uint32_t);\n'
+                'void i76_render_pre(void); void i76_render_post(void);\n'
+                'void i76_cam_pre(void); void i76_cam_post(void);\n'
+                'int i76_tick20(void); int i76_tickai(void);\n'
+                'float i76_rate_cloud_u(void); float i76_rate_cloud_v(void);\n'
+                'float i76_rate_cam(void); float i76_rate_zoom(void);\n'
+                'float i76_rate_thr_up(void); float i76_rate_thr_dn(void);\n'
+                'float i76_step20_dt(void); float i76_smoke_t(void);\n'
+                'int i76_sound_gate(uint32_t, uint32_t);\n'
+                'int i76_radar_gate(void); int i76_wmiss_gate(void);\n'
+                'void i76_flame_dmg_ok(int); int i76_flame_dmg_allowed(void);\n'
+                'float i76_ai_gain_rate(void); float i76_ai_gain_dt(void);\n'
+                'int i76_aifire_should_call(uint32_t); int i76_aifire_result(uint32_t);\n'
+                'void i76_aifire_store(uint32_t, int);\n'
+                'int i76_ai_backaway_stamp(void);\n'
+                'void i76_skid_hb_enter(uint32_t); void i76_skid_hb_release(uint32_t);\n'
+                'void i76_ai_ease_pre(uint32_t); void i76_ai_ease_post(uint32_t);\n'
+                'void i76_radar_turn_pre(uint32_t);\n'
+                'int i76_hazard_step_begin(void); void i76_hazard_step_end(void);\n'
+                'int i76_canister_step_pre(uint32_t);\n'
+                'uint32_t i76_terrain_lod_a(uint32_t); uint32_t i76_terrain_lod_b(uint32_t);\n'
+                'uint32_t i76_terrain_tex_mul5(void); int i76_terrain_vertex_over(void);\n'
+                'uint32_t i76_clutter_table_start(void); uint32_t i76_clutter_table_end(void);\n'
+                'uint32_t i76_clutter_pool_size(void); uint32_t i76_road_pool_size(void);\n'
+                'int i76_clutter_pool_full(void); int i76_road_node_overflow(uint32_t);\n'
+                'void i76_hud_gauge_pre(void); void i76_hud_gauge_post(void);\n'
+                'void i76_hud_quad_pre(uint32_t, uint32_t, uint32_t);\n'
+                'void i76_hud_rect_pre(uint32_t);\n'
+                'float i76_coll_dt(void); float i76_coll_accept_dt(void);\n'
+                'void i76_coll_pass_enter(void); void i76_coll_pass_leave(void);\n'
+                'int i76_coll_dup(void);\n'
+                'void i76_coll_shapes_pre(uint32_t); void i76_coll_shapes_post(int);\n\n'
                 '#if defined(__clang__)\n'
                 '#define RECOMP_BIG_FN __attribute__((optnone, noinline))\n'
                 '#elif defined(__GNUC__)\n'

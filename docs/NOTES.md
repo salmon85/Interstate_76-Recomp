@@ -1451,3 +1451,75 @@ windowed Xvfb (each renderer draws the game), Vulkan/OpenGL/software under
 X11 Xvfb, FPS limits 20/30/60/120/200, TRAINING, AUTO MELEE (f20=4),
 T01 -> T02 campaign smoke, and Save Bookmark; `I76_API` / `I76_FPS` env vars
 override the saved values for testing when `I76PLYR.DEF` is absent.
+
+
+## Frame-rate parity, controls and visual detail (latest pass)
+
+### Save/popup freeze in a real SDL window
+
+The shell's modal dialogs (`Save Bookmark`, overwrite YES/NO, the post-mission
+"leave field salvage" YES/NO) poll `GetCursorPos` / `GetAsyncKeyState` in a
+tight loop without pumping the window queue. In a real SDL window the host's
+event queue therefore stopped draining while a modal was open: the mouse and
+keyboard appeared dead and the game looked frozen (reloading the previous save
+continued fine). `src/host/shims.c` now drains SDL events (`hle_screen_pump()`)
+and the scripted input queue on every `GetCursorPos` / `GetAsyncKeyState` /
+`GetKeyState` poll. Verified on X11/Xvfb: a real `xdotool` click on the
+post-mission "GROOVE, ANYTHING STILL IN FIELD SALVAGE..." YES button dismisses
+the modal and starts the next mission.
+
+### 20 Hz physics/AI parity at 30/60/120/165/200 FPS
+
+`src/host/engine.c` ports the frame-rate-independent simulation layer and
+`run_lift.py` wires the lifted C to it:
+
+- `simclock_StepperBegin` (0x49cc20) is replaced by a per-stepper fixed-step
+  accumulator (default 24 steps/s = 41.67 ms, the mean stock 20 FPS step;
+  `I76_FIXED_STEP` overrides or `0` disables). The frame hook at 0x4039b8
+  computes exact monotonic frame dt and resets the stepper accumulator when a
+  frame runs no step.
+- Render interpolation wraps `entity_TickVehicle` (0x463800) and the render
+  call (0x403e69), swapping drawn poses around rendering and the camera update
+  (0x403e16 / 0x46391f) with linear blending for the cockpit/chase/free-look
+  cameras and a B-spline for world/script cameras. `I76_RENDER_INTERP=0` turns
+  it off.
+- Engine smoothing (`0x46a333`) gets the stock 20 FPS per-substep dt; the
+  ignition/lights one-frame pulses in `input_ApplyToEntity` are latched with
+  OR until the next physics step.
+- Per-frame constants (cloud drift, free-look, zoom, keyboard throttle ramp)
+  are scaled by `dt x 20`; flamers, smoke, missile trails, radar pings,
+  dead-weapon clicks, ammo digit rolls, stationary hazards (oil/fire/wheel/
+  canister), radar missile turns, AI throttle/steering gains, AI avoidance
+  horizon, fire decisions, dodge checks, skid/horn/turret rolls, path-search
+  slices, throttle ease, handbrake hold and the back-away ring are held to the
+  20 Hz grid / fixed step.
+- Collision sweeps use `max(sim_dt, fixed step)` and the final slab/mesh
+  accepts are gated to the collision pass; repeated contacts on frames with no
+  physics step are deduped for sound and damage (`I76_COLL_WINDOW=0` /
+  `I76_COLL_DEDUPE=0` disable).
+- Verified 20 FPS limit holds 20.0 fps, 120/165/200 settings run at the
+  renderer's ceiling (~120 fps headless 640x480), TRAINING driving/firing at
+  60/120 FPS and the full T01 -> salvage save -> salvage/BRF -> T02 flow.
+
+### Vanilla controls restored
+
+`src/host/keys.c` still supplies the real PS/2 set-1 scan codes for keypad
+keys and Pause (win32hle's SDL mapping leaves keypad scan codes 0), but the
+mission-only remap of the dedicated arrow cluster and W/A/S/D to driving scans
+has been removed. Keypad 8/2/4/6 drive, the arrow cluster glances/looks, WASD
+keeps its stock bindings and mouse/Space fire work in a real window.
+
+### Visual detail and HUD squeeze
+
+`i76_engine_detail_setup()` applies the reference detail preset defaults:
+terrain quadtree shape detail x8 (with the int16 terrain-vertex guard),
+terrain texture distance x8, object LOD x8, shadow view distance 200 m, road
+texture distance 480 m, road queue distance 1500 m (node pool x16 with an
+overflow guard), ground clutter to 300 m with a widened sorted cell table,
+scaled rise limit and record-pool guard, rear mirror far clip 2500 m. HUD
+sprite squeeze wraps all three `DrawHudSprite` draw paths (Glide and the
+software 0x47AA50 / 0x471FD0 / 0x47A220 paths) so 2D dash gauges, target
+brackets and reticles keep their 4:3 proportions in widescreen
+(`I76_HUD_SQUEEZE=0` disables). Environment overrides: `I76_TERRAIN_LOD`,
+`I76_TERRAIN_TEX`, `I76_OBJECT_LOD`, `I76_SHADOW_DIST`, `I76_ROAD_TEX`,
+`I76_ROAD_DIST`, `I76_CLUTTER_DIST`, `I76_CLUTTER_RISE`.

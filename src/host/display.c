@@ -808,10 +808,7 @@ void i76_display_setup(const char *game_dir) {
     patch_resolution_table();
     patch_hud_tables();
     patch_presets(idx);
-    /* Terrain Detail pass (sub_0045C380): 120 m detail radius -> 2500 m,
-     * covering the extended 1500 m far clip so terrain/mountains and their
-     * road/off-road textures never switch LOD models within view. */
-    MEM32(0x4BE0D0u) = fbits(2500.0f);
+    { extern void i76_engine_detail_setup(void); i76_engine_detail_setup(); }
     setup_menus();
     fs_apply(g_fullscreen);
     api_apply(g_api);
@@ -879,6 +876,13 @@ void i76_display_update_aspect(void) {
     double clamp = mx + 0.08;
     if (clamp < 2.3561944901923448) clamp = 2.3561944901923448;
     MEM32(0x4BE5ACu) = fbits((float)clamp);
+}
+
+/* Current render aspect ratio (render width / height), used by engine.c's
+ * HUD sprite squeeze. */
+float i76_hud_aspect(void) {
+    int idx = cur_index();
+    return (float)g_modes[idx].rw / (float)g_modes[idx].rh;
 }
 
 /* Widen a 4:3 horizontal FOV for the current render aspect (Hor+). */

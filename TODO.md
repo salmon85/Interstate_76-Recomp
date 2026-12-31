@@ -32,3 +32,10 @@
 - [x] Fix T01 map crash (SIGBUS in `sub_00493550` height sampler) by making `CopyFileA` atomic so `another.sat` is never truncated under a live mapping
 - [x] Persist Fullscreen On/Off changes (including F11) immediately in `I76PLYR.DEF` while preserving API/FPS bytes
 - [ ] Implement MULTI MELEE / f20=5 network-session path
+
+- [x] Fix shell modal input freeze in real SDL windows by pumping SDL events from GetCursorPos/GetAsyncKeyState/GetKeyState
+- [x] Add fixed 24 Hz physics step, exact frame dt, render interpolation, input latch and 20 Hz effect/AI parity for 30/60/120/165/200 FPS
+- [x] Port AI throttle/steering/dodge/fire/back-away/skid/turret/search/handbrake parity and collision window/dedupe
+- [x] Remove WASD/arrow-key driving remaps and restore vanilla controls (keypad drives, arrows glance, mouse/Space fire)
+- [x] Port visual detail: terrain shape/textures, object LOD, shadows, road textures/distance, ground clutter, 2500 m mirror, HUD sprite squeeze in widescreen
+- [x] Verify real-window modal click, keypad driving, mouse/Space firing, TRAINING and T01->salvage save->T02 at 20/60/120 FPS

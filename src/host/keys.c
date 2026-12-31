@@ -9,12 +9,11 @@
  * code (a zero scan is dropped in WndProc), so the stock driving keys did
  * nothing in a real window.
  *
- * This hook runs before screen.c's own mapping and:
- *  - supplies the real PS/2 set-1 scan codes for keypad keys (and Pause);
- *  - during mission gameplay (game state 5, normal play state 1) also maps
- *    the dedicated arrow cluster and WASD to the plain driving scan codes,
- *    so arrow keys/WASD drive as well as the stock keypad.  Shell/menus keep
- *    the original mapping (arrows/text fields unaffected).
+ * This hook runs before screen.c's own mapping and supplies the real PS/2
+ * set-1 scan codes for keypad keys (and Pause).  It does not remap any other
+ * key: the stock INPUT.MAP drives on the keypad's plain arrow tokens, glances
+ * with the dedicated arrow cluster (Grey* tokens) and keeps WASD on its
+ * vanilla actions (radar camera, ignition, etc.).
  * Held keys remember the mapping chosen on key-down so modifier changes or a
  * state change cannot leave a key stuck down.
  */
@@ -25,10 +24,6 @@
 
 static uint32_t g_vk[SDL_NUM_SCANCODES];
 static uint32_t g_scan[SDL_NUM_SCANCODES];
-
-static int mission_driving(void) {
-    return MEM32(0x4C2164u) == 5u && MEM32(0x4FE534u) == 1u;
-}
 
 int i76_key_hook(int sc, int down) {
     if (sc < 0 || sc >= SDL_NUM_SCANCODES) return 0;
@@ -66,16 +61,6 @@ int i76_key_hook(int sc, int down) {
     case SDL_SCANCODE_KP_DIVIDE: vk = 0x6F; scan = 0x35; break;
     case SDL_SCANCODE_PAUSE:     vk = 0x13; scan = 0x45; break;
     default: break;
-    }
-
-    if (!vk && mission_driving() && !(SDL_GetModState() & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT))) {
-        switch (sc) {
-        case SDL_SCANCODE_UP:    case SDL_SCANCODE_W: vk = 0x68; scan = 0x48; break;
-        case SDL_SCANCODE_DOWN:  case SDL_SCANCODE_S: vk = 0x62; scan = 0x50; break;
-        case SDL_SCANCODE_LEFT:  case SDL_SCANCODE_A: vk = 0x64; scan = 0x4B; break;
-        case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_D: vk = 0x66; scan = 0x4D; break;
-        default: break;
-        }
     }
 
     if (!vk) return 0;               /* let win32hle's screen.c handle it */
