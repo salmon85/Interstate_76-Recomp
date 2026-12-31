@@ -20,7 +20,7 @@ generated source either (the lifted C is written to the gitignored
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
 | Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), BUILD AND REPAIR FORM, and Save/Load Bookmark screens (save writes `savegame.dir` / `save*.cmp`; load restores the saved inventory/salvage state), with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
-| 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at 1024x768x8, and keyboard driving controls respond (num pad arrows throttle/steer, space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md` |
+| 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at 1024x768x8, and keyboard driving controls respond (num pad arrows throttle/steer, space fire) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md`. The in-game Options Menu (Esc) draws its labels/prices, and guest x87 rounding-mode sync removes the horizontal span seams in the 3D view |
 | Campaign, missions | Full 17-trip campaign works end-to-end — TRIP -> NEW TRIP plays T01; mission success returns to post-mission salvage (with the Save Bookmark reminder modal after later trips), opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02 ... T17). The special T12 -> T13 "YOU ARE UNCONSCIOUS" transition is fixed, the T16 CHOOSE YOUR VEHICLE screen starts T17, and finishing T17 rolls the ending credits. Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Natural MELEE -> AUTO MELEE -> SCENARIO/INSTANT MELEE opens the entry form (f20=4); the f20=5 promotion is the multiplayer/comm path, not yet verified; see `docs/NOTES.md` |
 
 Scripted headless input for testing:
@@ -32,9 +32,9 @@ I76_AUTO="2500:move:218:310,3000:click:218:310,4200:move:122:350,4700:click:122:
 
 ## Known issues
 
-- During the first ~20-25 s of mission time (about 30 s wall-clock in
-  headless runs at ~25 fps) the opening mission script polls `isKeypress` and
-  locks driving input; scripted key presses sent in that window are ignored.
+- During the first ~20-25 s of mission time the opening mission script polls
+  `isKeypress` and locks driving input; scripted key presses sent in that
+  window are ignored.
 - MULTI MELEE / the entry form's f20=5 network-session start is not yet
   supported (single-player TRAINING, NEW TRIP and AUTO MELEE work via f20=2
   and f20=4).
@@ -68,12 +68,15 @@ git clone https://github.com/sp00nznet/pcrecomp pcrecomp
 # 3. analyse, lift, build
 python3 tools/gen/analyse.py game work/analysis
 python3 run_lift.py --work work/analysis --out src/recomp/gen
-cmake -S . -B build -G Ninja -DGEN_OPT=-O0 -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build
 
 # 4. run
 ./build/i76 --game game --run
 ```
+
+`GEN_OPT` defaults to `-O1` for the lifted C (about 150 fps headless in
+TRAINING); use `-DGEN_OPT=-O0` only when debugging, as it drops to ~20 fps.
 
 Options: `--headless`, `--game DIR`, `--fullscreen`, `--mute`, `--verbose`,
 `--frames N`, `--shot FILE.bmp`, `--watchdog SECONDS`.
@@ -89,6 +92,8 @@ Options: `--headless`, `--game DIR`, `--fullscreen`, `--mute`, `--verbose`,
 | `src/host/msvcrt.c` | the MSVCRT.DLL the game imports, answered in C on libc |
 | `src/host/mci.c` | the CD-audio MCI device on pcrecomp's `cdda` (BIN/CUE) |
 | `src/host/shims.c` | virtual CD drives, anetdll/smackw32 stubs, misc Win32 gaps |
+| `src/host/fpu.c` | `recomp_fldcw`: syncs guest x87 rounding mode to host `fesetround` |
 | `src/host/main.c` | the host program, screenshots, frame pump |
+| `tools/patch_gdidc.py` | build-dir 8bpp GDI text patch for pcrecomp `gdidc.c` |
 
 Based on pcrecomp and the port layout of cncr-recomp / ts-recomp.

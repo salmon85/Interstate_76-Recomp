@@ -35,18 +35,32 @@ if(I76_MEM_BASE)
   target_compile_definitions(i76_gen PRIVATE RECOMP_MEM_BASE=${I76_MEM_BASE})
 endif()
 set(GEN_OPT "-O1" CACHE STRING "optimisation for the generated C")
-target_compile_options(i76_gen PRIVATE ${GEN_OPT} -w -fno-strict-aliasing -fwrapv)
+target_compile_options(i76_gen PRIVATE ${GEN_OPT} -w -fno-strict-aliasing -fwrapv -frounding-math)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 pkg_check_modules(SDL2_TTF REQUIRED IMPORTED_TARGET SDL2_ttf)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 set(HLE ${PCRECOMP}/runtime/win32hle)
 file(GLOB HLE_SOURCES CONFIGURE_DEPENDS "${HLE}/*.c")
 list(FILTER HLE_SOURCES EXCLUDE REGEX "_selftest\\.c$")
+# I76's Options Menu draws its text with TextOutA into an 8bpp paletted DIB;
+# build a patched copy of win32hle's gdidc.c (8bpp text path) in the build dir.
+set(HLE_GDI_SRC "${CMAKE_BINARY_DIR}/gdidc_i76.c")
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/patch_gdidc.py" "${HLE}/gdidc.c" "${HLE_GDI_SRC}"
+  RESULT_VARIABLE _gdidc_patch_rc)
+if(NOT _gdidc_patch_rc EQUAL 0)
+  message(FATAL_ERROR "tools/patch_gdidc.py failed (${_gdidc_patch_rc})")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_SOURCE_DIR}/tools/patch_gdidc.py" "${HLE}/gdidc.c")
+list(FILTER HLE_SOURCES EXCLUDE REGEX "gdidc\\.c$")
+list(APPEND HLE_SOURCES "${HLE_GDI_SRC}")
 
 add_executable(i76
-  src/host/main.c src/host/loader.c src/host/shims.c src/host/msvcrt.c src/host/mci.c
+  src/host/main.c src/host/loader.c src/host/shims.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c
   ${HLE_SOURCES} pcrecomp/runtime/cdda/cdda.c)
 target_include_directories(i76 PRIVATE src/host ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32 ${PCRECOMP}/runtime/cdda)
 target_compile_definitions(i76 PRIVATE ${I76_RECOMP_DEFS})

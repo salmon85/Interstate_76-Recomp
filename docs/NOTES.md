@@ -1132,3 +1132,57 @@ mission T17 (4C2160=17); completing T17 rolls the ending credits
 Temporary harness, debug hooks and generated test artifacts were removed
 after verification.
 
+## TRAINING rendering, Options Menu text and frame-rate fixes
+
+User report on TRAINING: horizontal-line artifacts, low FPS, and the pause /
+Options Menu drawing no text.
+
+### Horizontal span seams: guest x87 rounding mode
+
+The clipper/renderer (`sub_00472FD0` span builder, `0x00474380` and related
+paths) switches the x87 control word's RC field between round-to-nearest,
+floor and ceil with `fldcw` (e.g. CW `0x0A00`, RC=2 upward).  The lifted C
+runs host `double` arithmetic, and the host rounding mode stayed at
+FE_TONEAREST, so span edges landed one pixel off: a packed span at y=483 had
+width 2046 (right edge x=-2 clipped to x=0), and `sub_00485CC0` then drew a
+full-width two-row seam across the screen.
+
+Fix: `run_lift.py` post-processes every lifted function's C
+(`sync_x87_rounding`) so the lifter's control-word stores (`fldcw`,
+`finit`/`fninit`, `fldenv`/`frstor`) call `recomp_fldcw()` instead of
+assigning `_fpu_cw` directly.  Generated `recomp_funcs.h` declares it and
+`src/host/fpu.c` sets `g_fpu_cw` plus the matching host `fesetround()`
+mode.  The generated C is compiled with `-frounding-math` so optimisations
+honour the dynamic mode.  Verified clean at `-O1` on the intro sign shot
+(6.5 s), cockpit shots (15 s, 24 s) and the Options Menu.
+
+### Options Menu missing text: 8bpp GDI TextOutA
+
+Esc is the `MAIN_MENU` action (id `0x22`), not the `Pause` key (`PAUSE_GAME`,
+id `0x33`, which only freezes state `[0x4FE534]=2`).  `sub_00495070` sets
+state `0x10`; `sub_00403EBA` then calls `sub_00496870`, which draws the
+Spanner's Cafe notepad into an 8bpp paletted DIB (`sub_00476DB0` creates the
+DIB with the 6-bit VGA palette at `0x4FA170`, selects it into the memory DC
+`[0x654B08]`) and renders each row through `sub_004994B0` -> `TextOutA`.
+win32hle's `gdidc.c` rejected `d->bpp == 8` in `g_TextOutA`, so the form,
+ruled lines and printed labels drew while all dynamic menu labels/prices
+were skipped.
+
+Fix: `tools/patch_gdidc.py` is run by CMake at configure time to produce
+`build/gdidc_i76.c` from pcrecomp's `runtime/win32hle/gdidc.c`, adding an
+8bpp path: `pack()` maps a COLORREF to the nearest DIB palette index and
+`TextOutA` rasterises glyph coverage at 1-bit (threshold 64) into palette
+indices (as GDI did on 8bpp surfaces).  pcrecomp itself stays untouched;
+CMake excludes its `gdidc.c` and compiles the build-dir copy.  Verified the
+Options Menu now shows "Abort Mission", "Play Options", "Graphic Detail",
+"Audio Control", "Exit" and the right-column numbers.
+
+### Low FPS
+
+The previous README build line passed `-DGEN_OPT=-O0` for the 1.6M lines of
+lifted C, yielding ~20 fps in TRAINING headless (120 frames per ~5.8 s).
+The CMake default `-O1` yields ~150 fps headless (120 frames per ~0.8 s);
+the README now uses the default and documents `-O0` as debug-only.  Verified
+TRAINING, AUTO MELEE entry-form -> scenario -> ENTER AREA (f20=4) and the
+T01 -> salvage -> BRF -> T02 campaign recipe after the relift/optimisation.
+

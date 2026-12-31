@@ -14,4 +14,8 @@
 - [x] Update `docs/NOTES.md`, `README.md`, `TODO.md`; stage and commit
 - [x] Verify remaining trips to campaign end: T01..T17 loop, fix T12->T13 special "YOU ARE UNCONSCIOUS" transition, T16 CHOOSE YOUR VEHICLE screen, T17 ending credits
 - [x] Add `.recomp.json` project metadata and push repository
+- [x] Fix TRAINING horizontal-line seams by syncing guest x87 rounding mode (`run_lift.py` `recomp_fldcw` + `src/host/fpu.c`)
+- [x] Fix Options Menu missing text with 8bpp GDI `TextOutA` support (`tools/patch_gdidc.py` build-dir copy of pcrecomp `gdidc.c`)
+- [x] Fix low FPS by dropping `-DGEN_OPT=-O0` from the build instructions; default `-O1` runs ~150 fps headless
+- [x] Re-verify TRAINING, AUTO MELEE (f20=4) and T01->T02 campaign flow after the rendering/optimization fixes
 - [ ] Implement MULTI MELEE / f20=5 network-session path
