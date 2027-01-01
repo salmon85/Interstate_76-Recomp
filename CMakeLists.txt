@@ -70,6 +70,18 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/tools/patch_screen.py" "${HLE}/screen.c")
 list(FILTER HLE_SOURCES EXCLUDE REGEX "screen\\.c$")
 list(APPEND HLE_SOURCES "${HLE_SCREEN_SRC}")
+# I76: route Glide mouse points beyond the guest 640x480 HWND to the main window.
+set(HLE_USER32_SRC "${CMAKE_BINARY_DIR}/user32_i76.c")
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/patch_user32.py" "${HLE}/user32.c" "${HLE_USER32_SRC}"
+  RESULT_VARIABLE _user32_patch_rc)
+if(NOT _user32_patch_rc EQUAL 0)
+  message(FATAL_ERROR "tools/patch_user32.py failed (${_user32_patch_rc})")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_SOURCE_DIR}/tools/patch_user32.py" "${HLE}/user32.c")
+list(FILTER HLE_SOURCES EXCLUDE REGEX "user32\\.c$")
+list(APPEND HLE_SOURCES "${HLE_USER32_SRC}")
 
 add_executable(i76
   src/host/main.c src/host/loader.c src/host/shims.c src/host/smack.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c src/host/keys.c src/host/display.c src/host/engine.c src/host/glide.c

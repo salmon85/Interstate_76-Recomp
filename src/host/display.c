@@ -152,6 +152,11 @@ static void patch_resolution_table(void) {
     static const int maskmodes[] = { 1, 2, 4, 6, 7 };
     for (size_t c = 0; c < sizeof maskmodes / sizeof *maskmodes; c++)
         memcpy((void*)ADDR(BMASK_NAMES + (uint32_t)maskmodes[c] * 13u), mask800, sizeof mask800);
+    /* UI form variant selector: stock modes 1..5 use the 640x480 forms ('6');
+     * modes 6/7 shipped the 320x200 ("3") forms, which makes in-game menus
+     * (pause/options) load a tiny 128x180 notepad on our replacement
+     * 1280x720/1280x800 modes.  Use the 640x480 UI forms for all modes. */
+    for (int i = 1; i <= 7; i++) MEM8(0x4F8AAFu + (uint32_t)i) = (uint8_t)'6';
 }
 
 static void patch_presets(int idx) {
@@ -200,6 +205,7 @@ static const int g_fps_values[6] = { 20, 30, 60, 120, 165, 200 };
 #define FPS_DEFAULT_IDX 2                 /* 60 */
 
 static int g_fullscreen, g_fullscreen_back;
+static int g_exe_gd_active;
 static int g_api = API_OPENGL, g_api_back = API_OPENGL;
 static int g_fps_idx = FPS_DEFAULT_IDX, g_fps_back = FPS_DEFAULT_IDX;
 static char g_cfg_path[1024];
@@ -520,7 +526,8 @@ static void exe_set_page(int page) {
 }
 
 void i76_exe_form_open(unsigned form) {
-    if (form != EXE_FORM) return;
+    if (form != EXE_FORM) { g_exe_gd_active = 0; return; }
+    g_exe_gd_active = 1;
     g_fullscreen_back = g_fullscreen;
     g_api_back = g_api;
     g_fps_back = g_fps_idx;
@@ -529,6 +536,8 @@ void i76_exe_form_open(unsigned form) {
 }
 
 void i76_exe_done(void) {
+    if (!g_exe_gd_active) return;
+    g_exe_gd_active = 0;
     g_fullscreen_back = g_fullscreen;
     g_api_back = g_api;
     g_fps_back = g_fps_idx;
@@ -538,6 +547,8 @@ void i76_exe_done(void) {
 }
 
 void i76_exe_cancel(void) {
+    if (!g_exe_gd_active) return;
+    g_exe_gd_active = 0;
     fs_apply(g_fullscreen_back);
     api_apply(g_api_back);
     fps_apply(g_fps_back);
@@ -885,6 +896,26 @@ uint32_t i76_extend_far_clip(uint32_t bits) {
     memcpy(&f, &bits, 4);
     if (f > 0.0f && f < 1500.0f) return fbits(1500.0f);
     return bits;
+}
+
+/* T03 vehicle headlights: all hlight instances share the stock HEADLT.MAP
+ * 8-vertex beam footprint, which ends 20 m ahead of the lamp.  Stretch the
+ * forward (local z) axis so the beam reaches further down the road.  The
+ * shared vertex pool is scaled in place once per load; the unscaled-mesh
+ * check rescales it if a later mission reloads the resource. */
+void i76_hlight_stretch(unsigned root) {
+    if (!root) return;
+    int n = (int)MEM32(root + 4);
+    uint32_t p = MEM32(root + 0xCu);
+    if (n != 8 || !p) return;
+    float v[24];
+    memcpy(v, (void*)ADDR(p), sizeof v);
+    if (fabsf(v[2] - 20.0f) > 0.25f || fabsf(v[4 * 3 + 2]) > 0.25f) return;
+    for (int i = 0; i < 8; i++) {
+        v[i * 3 + 0] *= 1.4f;
+        v[i * 3 + 2] *= 2.0f;
+    }
+    memcpy((void*)ADDR(p), v, sizeof v);
 }
 
 void i76_display_update_aspect(void) {

@@ -53,3 +53,7 @@
 - [x] Investigate and fix T03 night-mission headlight reach/appearance (ZGLIDE textured light pass + 1x2 light-cone LOD)
 - [x] Investigate and fix post-attack dead car controls / won't start (`_AIFIRE` cache keyed on per-weapon facts pointer)
 - [x] Verify saves unchanged, update docs/README/TODO, commit and push
+- [x] Fix in-game pause/Options Menu in widescreen modes using the 640x480 UI forms/fonts/maps and active-form Done/Cancel guard
+- [x] Route Glide mouse coordinates beyond the guest 640x480 HWND to the main window (`tools/patch_user32.py`)
+- [x] Extend T03 hlight headlight beam reach (`i76_hlight_stretch`, x1.4/z2.0)
+- [x] Verify pause menu rows/Done/Cancel, Esc twice keeping fullscreen/API/FPS, T03 headlight reach, saves unchanged; restore `I76PLYR.DEF`

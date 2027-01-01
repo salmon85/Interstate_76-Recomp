@@ -137,6 +137,8 @@ PATCHES = {
         # Done / Cancel button hooks for API/FPS/fullscreen backup semantics.
         0x004979A0: '{ if (eax == 4) { extern void i76_exe_done(void); i76_exe_done(); } }',
         0x00497A30: '{ if (eax == 4 || eax == 5 || eax == 9) { extern void i76_exe_cancel(void); i76_exe_cancel(); } }',
+        # Extend the shared hlight headlight beam footprint forward (T03 night).
+        0x0049065E: '{ extern void i76_hlight_stretch(unsigned); i76_hlight_stretch(esi); }',
         # Validate/sync the fullscreen/API/FPS flags after I76PLYR.DEF is loaded.
         0x0049726F: '{ extern void i76_display_on_config_load(void); i76_display_on_config_load(); }',
         # --- frame-rate independence / 20 Hz physics & AI parity ---
@@ -568,6 +570,34 @@ def i76_fixups(body):
         body = body.replace('0x43F00000u', 'i76_display_render_h_bits()')
         body = body.replace('0x441FC000u', 'i76_display_render_wm1_bits()')
         body = body.replace('0x44200000u', 'i76_display_render_w_bits()')
+    # Our replacement modes 1..7 are all high-resolution (>=640x480), but the
+    # stock game treats resolution indices 6/7 as the 320x200 UI ("3" forms,
+    # base6x74/base6x7 fonts, zbk_320/zbks_320 maps and compressed rows).
+    # Route modes 6/7 through the large 640x480 UI path everywhere.
+    _em = re.search(r'RECOMP_ENTER\((0x[0-9A-Fa-f]+)u\)', body)
+    _entry = int(_em.group(1), 16) if _em else 0
+    _font_entries = {0x00402B30, 0x004031F5, 0x0040320B, 0x00404E00}
+    _ui_entries = {0x00459910, 0x0045E2B0, 0x0045E820, 0x004679A0,
+                   0x004953E0, 0x00496870, 0x00496AB0, 0x004972D0,
+                   0x004973CA, 0x004A45C0}
+    if _entry in _font_entries:
+        # mode==6 / mode==7 select tiny fonts; make those branches unreachable
+        body = body.replace(
+            '    /* cmp LO8(eax), 6 */',
+            '    /* cmp LO8(eax), 8 */')
+        body = body.replace(
+            '_flag_a = (uint32_t)(LO8(eax)) << 24; _flag_b = (uint32_t)(6) << 24;',
+            '_flag_a = (uint32_t)(LO8(eax)) << 24; _flag_b = (uint32_t)(8) << 24;')
+        body = body.replace(
+            '_flag_a = (uint32_t)(LO8(eax)) << 24; _flag_b = (uint32_t)(7) << 24;',
+            '_flag_a = (uint32_t)(LO8(eax)) << 24; _flag_b = (uint32_t)(9) << 24;')
+    if _entry in _ui_entries:
+        body = re.sub(
+            r'(/\* cmp LO8\((eax|edx|ebx)\), )6( \*/[^\n]*\n    _flag_a = \(uint32_t\)\(LO8\(\2\)\) << 24; _flag_b = \(uint32_t\)\()6(\) << 24;)',
+            lambda m: m.group(1) + '8' + m.group(3) + '8' + m.group(4), body)
+        body = body.replace(
+            '_flag_a = (uint32_t)(MEM8(0x654B80)) << 24; _flag_b = (uint32_t)(6) << 24;',
+            '_flag_a = (uint32_t)(MEM8(0x654B80)) << 24; _flag_b = (uint32_t)(8) << 24;')
     if 'RECOMP_ENTER(0x00475180u)' in body:
         # The display init unconditionally disables mode index 6 (480x360);
         # keep it selectable for the replacement 1280x720 mode.

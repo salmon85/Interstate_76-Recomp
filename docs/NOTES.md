@@ -1743,3 +1743,63 @@ modes render on the Glide path at their expected render sizes (1824x1024,
 seam; TRAINING HUD/mirror render correctly at 1280x720, 1824x1024 and
 1632x1020, and T03 headlights/2D overlay work at 1280x720 on Vulkan, OpenGL
 and the CPU software backend.  Save files were verified unchanged.
+
+### In-game pause menu, Graphic Detail input and Esc reset fix
+
+After the Glide resolution work, the in-game Options Menu (Esc) loaded the
+stock 320x200 UI variant on our replacement modes 6/7: `0x4F8AAF` selects the
+form set per resolution index and used `'3'` (tiny 128x180 notepad) for
+indices 6/7 instead of `'6'` (the 640x480 forms).  The menu drawing/font/map
+code also treated resolution indices >=6 as the tiny-asset path
+(`base6x74.fnt`/`base6x7.fnt`, `zbk_320` maps, compressed rows).  Two fixes:
+
+- `src/host/display.c` sets `0x4F8AAF` entries 1..7 to `'6'` in
+  `patch_resolution_table()`.
+- `run_lift.py` `i76_fixups()` raises the font branch thresholds (`cmp mode,
+  6/7` -> `8/9`) in `sub_00402B30`, `sub_004031F5`, `sub_0040320B`,
+  `sub_00404E00` and the `< 6` UI threshold to `< 8` in `sub_00459910`,
+  `sub_0045E2B0`, `sub_0045E820`, `sub_004679A0`, `sub_004953E0`,
+  `sub_00496870`, `sub_00496AB0`, `sub_004972D0`, `sub_004973CA`,
+  `sub_004A45C0`, so modes 1..7 use the large UI/font/map path.
+
+Mouse clicks in the full Glide picture were also dropped beyond the guest
+HWND's 640x480 client rect by win32hle's `hle_input_mouse` (`hle_window_at`),
+leaving the right side of rows and the Done/Cancel footer unreachable in
+1280x720/1280x800/1920x1200 modes.  `tools/patch_user32.py` builds a patched
+copy of `pcrecomp/runtime/win32hle/user32.c` in the build dir: points outside
+all guest windows fall back to the main window with the picture coordinates
+unchanged.  `CMakeLists.txt` compiles that copy.
+
+Closing the pause menu also reset Fullscreen/API/FPS to the static defaults:
+the EXE form Done/Cancel dispatcher hooks at `0x004979A0`/`0x00497A30` call
+`i76_exe_done()`/`i76_exe_cancel()` for generic row actions, and pause-row
+clicks/Esc fired them while no Graphic Detail form was active.
+`src/host/display.c` now tracks an active Graphic Detail form
+(`g_exe_gd_active`, set/cleared in `i76_exe_form_open`), and Done/Cancel only
+act while it is set; Done persists `I76PLYR.DEF` and Cancel restores the
+backed-up Fullscreen/API/FPS.
+
+Verified at 1280x720 (mode 6) and Vulkan: the pause notepad renders at the
+normal 296x425 centred size with clean labels; clicking Graphic Detail opens
+its full 14-row page; toggling Fullscreen, Cancel (restores immediately and
+returns to the pause menu) and Done (persists the change to `I76PLYR.DEF`)
+all work; closing the pause menu with Esc no longer logs or writes any
+fullscreen/API/FPS reset.  Save files were unchanged.
+
+### T03 headlight reach extension
+
+The night-mission headlight beam geometry is the shared `HEADLT.MAP` hlight
+root (`sub_00490640`, eight 12-byte local vertices): local z runs from 0 to
+20 m ahead of the lamp with a rounded far cap (`z=20` centre, `z=19.2/17`
+sides).  `sub_00490640` transforms that shared pool through each object's
+matrix (`sub_00494DA0`) and emits it through `sub_004260D0` /
+`sub_00427370`.
+
+`run_lift.py` adds a patch at `0x0049065E` calling
+`i76_hlight_stretch(root)` in `src/host/display.c`, which scales the shared
+pool once per load by x1.4 (width) and z2.0 (forward reach), keeping the UVs
+and leaving the near origin fixed.  The unscaled-mesh check (`z0 ~= 20`,
+`z4 ~= 0`) rescales if a later mission reloads the resource.  Verified in
+T03 at 1280x720: the far beam vertex moves from screen y~416 to y~396
+(about 20 px closer to the horizon) while the near edge stays at the lamp,
+widening the illuminated pool down the road; saves remained unchanged.
