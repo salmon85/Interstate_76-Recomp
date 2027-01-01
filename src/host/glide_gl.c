@@ -172,11 +172,12 @@ static const char *k_fs =
     "uniform int u_afn, u_afac, u_aloc, u_aoth, u_ainv;\n"
     "float factor_s(int fac, float la, float oa, float ta) {\n"
     "  if (fac == 0) return 0.0;\n"
+    "  if (fac == 1) return la;\n"
     "  if (fac == 2) return oa;\n"
     "  if (fac == 3) return la;\n"
     "  if (fac == 4) return ta;\n"
     "  if (fac == 8) return 1.0;\n"
-    "  if (fac == 9) return 1.0; /* one minus local handled per channel */\n"
+    "  if (fac == 9) return 1.0 - la;\n"
     "  if (fac == 0x0a) return 1.0 - oa;\n"
     "  if (fac == 0x0b) return 1.0 - la;\n"
     "  if (fac == 0x0c) return 1.0 - ta;\n"
@@ -248,7 +249,7 @@ typedef struct {
     int w, h, has_alpha, used;
 } gtex_t;
 
-#define GL_TEX_HASH 4096
+#define GL_TEX_HASH 32768
 typedef struct {
     int w, h;
     void *egl_lib;

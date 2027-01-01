@@ -87,7 +87,7 @@ typedef struct {
     VkPipeline pipe;
 } vkpipe_t;
 
-#define VK_TEX_HASH 4096
+#define VK_TEX_HASH 32768
 typedef struct {
     int w, h;
     void *lib;

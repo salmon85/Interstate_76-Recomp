@@ -230,6 +230,30 @@ int i76_stepper_begin(uint32_t stepper_va) {
     if (g_fixed_step <= 0.0f) return 0;
     float sim_dt = memf(SIM_DT_ADDR);
     int slot = step_slot(stepper_va, 1);
+    /* A presentation hitch must not add catch-up time that fires an extra
+     * physics step and visibly skips the interpolated car in an in-engine
+     * cutscene: an outlier frame advances by the recent normal frame time
+     * instead, preserving the interpolation phase.  A sustained change (FPS
+     * limit switch) is adopted after a few frames. */
+    if (g_fixed_step > 0.0f && sim_dt > 0.0f) {
+        static float ema_dt;
+        static int hitch_run;
+        static uint32_t frame_no = 0xFFFFFFFFu;
+        static float frame_dt;
+        if (frame_no != g_frame) {
+            frame_no = g_frame;
+            if (ema_dt <= 0.0f) ema_dt = sim_dt;
+            if (sim_dt > 2.5f * ema_dt) {
+                if (++hitch_run > 3) { ema_dt = sim_dt; hitch_run = 0; frame_dt = sim_dt; }
+                else frame_dt = ema_dt;
+            } else {
+                hitch_run = 0;
+                ema_dt += (sim_dt - ema_dt) * 0.05f;
+                frame_dt = sim_dt;
+            }
+        }
+        sim_dt = frame_dt;
+    }
     g_step[slot].acc += sim_dt;
     int n = (int)(g_step[slot].acc / g_fixed_step);
     if (n > 20) { n = 20; g_step[slot].acc = 0.0f; }

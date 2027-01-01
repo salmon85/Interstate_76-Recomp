@@ -25,11 +25,12 @@ layout(push_constant) uniform PC {
 
 float factor_s(int fac, float la, float oa, float ta) {
     if (fac == 0) return 0.0;
+    if (fac == 1) return la;
     if (fac == 2) return oa;
     if (fac == 3) return la;
     if (fac == 4) return ta;
     if (fac == 8) return 1.0;
-    if (fac == 9) return 1.0;
+    if (fac == 9) return 1.0 - la;
     if (fac == 0x0a) return 1.0 - oa;
     if (fac == 0x0b) return 1.0 - la;
     if (fac == 0x0c) return 1.0 - ta;

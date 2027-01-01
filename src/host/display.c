@@ -900,9 +900,10 @@ uint32_t i76_extend_far_clip(uint32_t bits) {
 
 /* T03 vehicle headlights: all hlight instances share the stock HEADLT.MAP
  * 8-vertex beam footprint, which ends 20 m ahead of the lamp.  Stretch the
- * forward (local z) axis so the beam reaches further down the road.  The
- * shared vertex pool is scaled in place once per load; the unscaled-mesh
- * check rescales it if a later mission reloads the resource. */
+ * forward (local z) axis x10 (200 m throw) while widening the cone only
+ * modestly, so it reads as a long narrow beam down the road rather than a
+ * giant flat wedge.  The shared vertex pool is scaled in place once per load;
+ * the unscaled-mesh check rescales it if a later mission reloads the resource. */
 void i76_hlight_stretch(unsigned root) {
     if (!root) return;
     int n = (int)MEM32(root + 4);
@@ -912,8 +913,8 @@ void i76_hlight_stretch(unsigned root) {
     memcpy(v, (void*)ADDR(p), sizeof v);
     if (fabsf(v[2] - 20.0f) > 0.25f || fabsf(v[4 * 3 + 2]) > 0.25f) return;
     for (int i = 0; i < 8; i++) {
-        v[i * 3 + 0] *= 1.4f;
-        v[i * 3 + 2] *= 2.0f;
+        v[i * 3 + 0] *= 2.0f;
+        v[i * 3 + 2] *= 10.0f;
     }
     memcpy((void*)ADDR(p), v, sizeof v);
 }

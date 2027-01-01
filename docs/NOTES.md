@@ -1786,20 +1786,76 @@ returns to the pause menu) and Done (persists the change to `I76PLYR.DEF`)
 all work; closing the pause menu with Esc no longer logs or writes any
 fullscreen/API/FPS reset.  Save files were unchanged.
 
-### T03 headlight reach extension
+### T03 headlight beams (200 m soft twin-lobe throw)
 
-The night-mission headlight beam geometry is the shared `HEADLT.MAP` hlight
-root (`sub_00490640`, eight 12-byte local vertices): local z runs from 0 to
-20 m ahead of the lamp with a rounded far cap (`z=20` centre, `z=19.2/17`
-sides).  `sub_00490640` transforms that shared pool through each object's
-matrix (`sub_00494DA0`) and emits it through `sub_004260D0` /
-`sub_00427370`.
+The night-mission headlight pool is the shared `HEADLT.MAP` hlight root
+(`sub_00490640`, eight 12-byte local vertices): local z runs from 0 to 20 m
+ahead of the lamp with a rounded far cap (`z=20` centre, `z=19.2/17` sides).
+`sub_00490640` transforms that shared pool through each object's matrix
+(`sub_00494DA0`) and emits it through `sub_004260D0`/`sub_00427370`.
 
-`run_lift.py` adds a patch at `0x0049065E` calling
-`i76_hlight_stretch(root)` in `src/host/display.c`, which scales the shared
-pool once per load by x1.4 (width) and z2.0 (forward reach), keeping the UVs
-and leaving the near origin fixed.  The unscaled-mesh check (`z0 ~= 20`,
-`z4 ~= 0`) rescales if a later mission reloads the resource.  Verified in
-T03 at 1280x720: the far beam vertex moves from screen y~416 to y~396
-(about 20 px closer to the horizon) while the near edge stays at the lamp,
-widening the illuminated pool down the road; saves remained unchanged.
+The earlier x1.4/z2.0 stretch still looked like a flat white decal: the
+shipped 64x128 teardrop light texture is a uniform pale-blue slab with a
+hard outline, so stretching it washed the road texture out to white.  The
+headlight rendering is now:
+
+- `src/host/display.c` `i76_hlight_stretch(root)` scales the shared vertex
+  pool once per load by x2.0 (width) and z10.0 (forward reach), giving a
+  200 m throw with a narrow cone (the unscaled `z0~=20`/`z4~=0` check still
+  rescales on mission reload).
+- `src/host/glide.c` detects the converted 64x128 `HEADLT.MAP` upload in
+  `grTexDownloadMipMap` (corner black + centre/bottom palette signature) and
+  replaces it with a generated 256x512 RGBA beam texture: two hot lobes
+  that diverge from the car and merge into a wide warm-white cone, with
+  smooth lateral/longitudinal falloff to black at every edge and the far
+  tip.  RGB carries the falloff because ARGB_1555 has 1-bit alpha.  Light
+  batches (the 30/255-alpha engine light pass) get a 2.2x vertex-alpha lift
+  in `encode_vertex` so the gradient is readable at night without blowing
+  out the road; all backends sample the same generated texture.
+
+Verified T03 save-load at 1824x1024 (Vulkan) and 1280x720 (OpenGL) and
+640x480 (software Glide backend): the beam leaves the car as a soft
+twin-lobe cone reaching the horizon, the road/terrain texture remains
+visible inside it, and the old flat white washout is gone.  T01 and
+TRAINING (day) are unchanged.
+
+### In-engine cutscene hitch smoothing
+
+Render interpolation already tracks the 24 Hz vehicle stepper, but a single
+long presentation frame (window/Vulkan hitches in the real fullscreen
+window; 163 ms measured in a host run) gave `simclock_StepperBegin` 3+
+catch-up steps at once.  The interpolated car then advanced a whole step (or
+more) on the next frame, which looked like the car skipping/regressing in
+in-engine cutscenes after switching to the Glide path.
+
+`i76_stepper_begin()` in `src/host/engine.c` now caches the per-frame
+stepper `sim_dt` against an EMA of recent normal frame times: an outlier
+frame (>2.5x the recent average) advances at the recent normal dt instead
+of the hitch dt, preserving the interpolation phase; a sustained change
+(e.g. FPS limit switch) is adopted after four frames.  Verified with a
+simulated 163 ms hitch on the T01 intro: the largest displayed position
+delta stayed ~0.32 units vs the 2.3-unit jump before, and normal 120 FPS
+T01/T03 intros remain smooth.
+
+### Glide texture cache and combine-state hardening
+
+Two edge cases that could turn mission textures white or stale were fixed:
+
+- Texture cache tables in `src/host/glide.c` and all backends were 4096
+  open-addressed slots with no eviction.  A 2 MB Voodoo TMU tightly packed
+  with 8x8/32x16 textures can span up to 16384+ 64/128-byte-aligned
+  addresses over a long multi-mission session; once the table filled, new
+  downloads were dropped and draws fell back to the white texture.  All
+  four backends now use 32768 slots.
+- `grTexDownloadMipMap` now flushes the current triangle batch before
+  replacing a texture slot, so in-flight geometry can never sample a newly
+  downloaded replacement texture at the same TMU address.
+
+The combine shaders also had two Glide-spec gaps that could produce opaque
+white or mis-blended surfaces in less common material states:
+`state_uses_texture()` now recognises alpha-combine `SCALE_OTHER_*`/`BLEND`
+modes that sample the texture, and the fragment shaders (Vulkan SPIR-V
+regenerated with `glslc -mfmt=c`, OpenGL, Direct3D, software) implement
+factor `LOCAL` for alpha combine and `ONE_MINUS_LOCAL` per channel.  These
+changes were verified with T03/T01/TRAINING renders on Vulkan, OpenGL and
+the software backend.

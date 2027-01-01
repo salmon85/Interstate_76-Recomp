@@ -17,7 +17,7 @@ typedef struct {
     uint8_t *rgba;
 } stex_t;
 
-#define SOFT_TEX_HASH 4096
+#define SOFT_TEX_HASH 32768
 typedef struct {
     int w, h;
     uint8_t *target[2];
@@ -175,7 +175,8 @@ static inline float cfac_rgb(int fac, float lr, float lg, float lb, float la,
 static inline float combine_chan(int fn, int fac, float local, float local_a,
                                  float other, float other_a, float tex_a,
                                  float factor_component, int invert) {
-    float f = (fac == 1) ? factor_component : cfac_rgb(fac, 0, 0, 0, local_a, 0, 0, 0, other_a, tex_a);
+    float f = (fac == 1) ? factor_component : (fac == 9) ? (1.0f - local)
+            : cfac_rgb(fac, 0, 0, 0, local_a, 0, 0, 0, other_a, tex_a);
     float r = 0.0f;
     switch (fn) {
     case 0: r = 0.0f; break;

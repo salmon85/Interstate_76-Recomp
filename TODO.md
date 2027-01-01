@@ -57,3 +57,7 @@
 - [x] Route Glide mouse coordinates beyond the guest 640x480 HWND to the main window (`tools/patch_user32.py`)
 - [x] Extend T03 hlight headlight beam reach (`i76_hlight_stretch`, x1.4/z2.0)
 - [x] Verify pause menu rows/Done/Cancel, Esc twice keeping fullscreen/API/FPS, T03 headlight reach, saves unchanged; restore `I76PLYR.DEF`
+- [x] Fix T03 headlight appearance: soft twin-lobe 256x512 beam texture, 200 m (z10/x2) footprint, no flat white overlay/washout on road textures
+- [x] Harden Glide texture cache (32768 slots, flush batch on texture download) and fix alpha-combine LOCAL/ONE_MINUS_LOCAL shader parity
+- [x] Smooth multi-step cutscene catch-up hitches in `i76_stepper_begin` so in-engine cutscene cars do not skip/regress
+- [x] Verify T03 headlights on Vulkan/OpenGL/software, TRAINING pause menu, T01/T03 intro smoothness, 20 FPS smoke; restore user saves/config

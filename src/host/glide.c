@@ -251,7 +251,7 @@ static void switch_backend_live(int api) {
 }
 
 /* ---- texture cache ------------------------------------------------------- */
-#define TEX_HASH 4096
+#define TEX_HASH 32768
 typedef struct {
     int used;
     uint32_t key;               /* tmu<<24 | addr */
@@ -262,6 +262,7 @@ typedef struct {
 } glide_tex_t;
 static glide_tex_t g_tex[TEX_HASH];
 static int g_ntex;
+static uint32_t g_light_tex_key;
 
 static uint32_t tex_key_of(uint32_t tmu, uint32_t addr) { return (tmu << 24) | (addr & 0x00ffffffu); }
 static int tex_slot(uint32_t key) {
@@ -323,6 +324,13 @@ static void encode_vertex(const gr_vertex_t *gv, glide_vertex_t *v) {
     v->g = gv->g * (1.0f / 255.0f);
     v->b = gv->b * (1.0f / 255.0f);
     v->a = gv->a * (1.0f / 255.0f);
+    /* Soft headlight pool: the engine authors the light pass at 30/255 alpha;
+     * lift it so the long gradient beam is readable at night without washing
+     * out the road. */
+    if (g_light_tex_key && g_gs.tex_present && g_gs.tex_addr[0] == (g_light_tex_key & 0x00ffffffu)) {
+        v->a *= 2.2f;
+        if (v->a > 1.0f) v->a = 1.0f;
+    }
     v->sow = gv->tmu[0].sow;
     v->tow = gv->tmu[0].tow;
     v->oow = gv->oow;
@@ -341,7 +349,11 @@ static int state_uses_texture(void) {
                          rgb_fn == GR_COMBINE_FUNCTION_SCALE_OTHER_MINUS_LOCAL_ADD_LOCAL_ALPHA);
     int a_other_tex = g_gs.combine_a_other == GR_COMBINE_OTHER_TEXTURE &&
                       (a_fn == GR_COMBINE_FUNCTION_SCALE_OTHER ||
-                       a_fn == GR_COMBINE_FUNCTION_SCALE_OTHER_MINUS_LOCAL);
+                       a_fn == GR_COMBINE_FUNCTION_SCALE_OTHER_ADD_LOCAL ||
+                       a_fn == GR_COMBINE_FUNCTION_SCALE_OTHER_ADD_LOCAL_ALPHA ||
+                       a_fn == GR_COMBINE_FUNCTION_SCALE_OTHER_MINUS_LOCAL ||
+                       a_fn == GR_COMBINE_FUNCTION_BLEND ||
+                       a_fn == GR_COMBINE_FUNCTION_SCALE_OTHER_MINUS_LOCAL_ADD_LOCAL_ALPHA);
     return rgb_other_tex || a_other_tex;
 }
 
@@ -876,9 +888,72 @@ static void convert_tex_rgba(const uint16_t *src, int format, int n, uint8_t *ds
     *has_alpha = halpha;
 }
 
+/* Replace the shipped flat 64x128 teardrop light texture with a soft, high
+ * resolution, long-throw headlight pool: two hot lobes at the car that merge
+ * into a broad warm beam fading smoothly to black at the far tip and edges.
+ * Texture coordinates follow the stock mesh outline (v=0 at the car, v=1 at
+ * the far tip); RGB carries the falloff since ARGB_1555 alpha is 1-bit. */
+static void make_headlight_texture(int W, int H, uint8_t *dst) {
+    for (int y = 0; y < H; y++) {
+        double v = (double)y / (double)(H - 1);
+        double left, right;
+        if (v < 0.005) {
+            double t = v / 0.005;
+            left = 0.501 + (0.450 - 0.501) * t;
+            right = 0.501 + (0.551 - 0.501) * t;
+        } else if (v < 0.851) {
+            double t = (v - 0.005) / (0.851 - 0.005);
+            left = 0.450 + (0.000 - 0.450) * t;
+            right = 0.551 + (1.000 - 0.551) * t;
+        } else if (v < 0.960) {
+            double t = (v - 0.851) / (0.960 - 0.851);
+            left = 0.000 + (0.211 - 0.000) * t;
+            right = 1.000 + (0.790 - 1.000) * t;
+        } else {
+            double t = (v - 0.960) / (1.0 - 0.960);
+            left = 0.211 + (0.501 - 0.211) * t;
+            right = 0.790 + (0.501 - 0.790) * t;
+        }
+        double mid = 0.5 * (left + right);
+        double hw = 0.5 * (right - left);
+        if (hw < 1e-5) hw = 1e-5;
+        double longi = pow(fmax(0.0, 1.0 - v), 0.72);
+        longi *= 0.25 + 0.75 * fmin(1.0, v / 0.025);      /* soft near edge */
+        longi *= 0.55 + 0.45 * fmin(1.0, (1.0 - v) / 0.035); /* clean far tip */
+        for (int x = 0; x < W; x++) {
+            double u = (double)x / (double)(W - 1);
+            double s = (u - mid) / hw;                     /* -1..1 across beam */
+            double as = fabs(s);
+            double edge = 0.0;
+            if (as < 1.0) {
+                double e = 1.0 - as;
+                edge = e * e * (3.0 - 2.0 * e);
+                edge = sqrt(edge * edge * edge);            /* edge^1.5 */
+            }
+            double merge = fmin(1.0, v / 0.7);
+            double sep = 0.22 + 0.16 * merge;
+            double wid = 0.12 + 0.14 * v;
+            double dl = (s - sep) / wid, dr = (s + sep) / wid;
+            double lobes = exp(-dl * dl * 0.5) + exp(-dr * dr * 0.5);
+            double fill = 0.28 + 0.16 * v + 0.62 * fmin(1.25, lobes);
+            double inten = longi * edge * fill * 0.82;
+            if (inten < 0) inten = 0;
+            if (inten > 1) inten = 1;
+            uint8_t *p = dst + ((size_t)y * (size_t)W + (size_t)x) * 4;
+            p[0] = (uint8_t)(255.0 * inten + 0.5);
+            p[1] = (uint8_t)(242.0 * inten + 0.5);
+            p[2] = (uint8_t)(214.0 * inten + 0.5);
+            p[3] = 255;
+        }
+    }
+}
+
 static void grTexDownloadMipMap_fn(void) {
     uint32_t tmu = A32(0), addr = A32(1), evenodd = A32(2), info_va = A32(3);
     g_stats.tex_uploads++;
+    /* Finish any pending triangles before the cache slot at this address is
+     * reused, so in-flight geometry cannot sample the replacement texture. */
+    glide_flush_batch();
     const gr_texinfo_t *ti = (const gr_texinfo_t *)hle_ptr(info_va);
     trace_call(C_TEX_DL, "grTexDownloadMipMap", "(tmu=%u addr=%06X eo=%u small=%d large=%d aspect=%d fmt=%d data=%08X)",
                tmu, addr, evenodd, ti ? ti->smallLod : -1, ti ? ti->largeLod : -1,
@@ -907,6 +982,31 @@ static void grTexDownloadMipMap_fn(void) {
         ha = 0;
     } else {
         convert_tex_rgba((const uint16_t *)data, ti->format, w * h, t->rgba, &ha);
+    }
+    if (ti->format == GR_TEXFMT_ARGB_1555 && w == 64 && h == 128) {
+        const uint8_t *c = t->rgba;
+        const uint8_t *ctr = t->rgba + ((size_t)(h / 2) * (size_t)w + (size_t)(w / 2)) * 4;
+        const uint8_t *bot = t->rgba + ((size_t)(h - 1) * (size_t)w + (size_t)(w / 2)) * 4;
+        int is_light = c[0] < 8 && c[1] < 8 && c[2] < 8 && c[3] == 255 &&
+                       ctr[0] >= 185 && ctr[0] <= 193 && ctr[1] >= 210 && ctr[1] <= 218 &&
+                       ctr[2] >= 235 && ctr[2] <= 243 && ctr[3] == 255 &&
+                       bot[0] >= 235 && bot[1] >= 218 && bot[1] <= 226 &&
+                       bot[2] >= 177 && bot[2] <= 185 && bot[3] == 255;
+        if (is_light) {
+            int nw = 256, nh = 512;
+            uint8_t *nr = (uint8_t *)realloc(t->rgba, (size_t)nw * (size_t)nh * 4);
+            if (nr) {
+                t->rgba = nr;
+                make_headlight_texture(nw, nh, nr);
+                t->w = nw; t->h = nh; t->has_alpha = 0;
+                ha = 0;
+                g_light_tex_key = key;
+            }
+        } else if (key == g_light_tex_key) {
+            g_light_tex_key = 0;
+        }
+    } else if (key == g_light_tex_key) {
+        g_light_tex_key = 0;
     }
     t->has_alpha = ha;
     t->generation++;
