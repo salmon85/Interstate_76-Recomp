@@ -31,6 +31,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "win32hle.h"
+#include "glide.h"
 
 /* Implemented in the build-dir win32hle/screen.c (tools/patch_screen.py). */
 extern int hle_screen_set_api(int api);
@@ -304,6 +305,7 @@ static void api_apply(int id) {
     cfg_write_guest();
     if (g_api != prev) fprintf(stderr, "[display] graphics api %s\n", g_api_names[g_api]);
     hle_screen_set_api(g_api);
+    i76_glide_set_api(g_api);
 }
 
 static void fps_apply(int idx) {
@@ -732,6 +734,7 @@ void i76_display_preinit(const char *game_dir) {
     }
     cfg_write_guest();
     hle_screen_set_api(g_api);
+    i76_glide_set_api(g_api);
     hle_screen_set_fps_limit(g_fps_values[g_fps_idx]);
 }
 

@@ -72,7 +72,8 @@ list(FILTER HLE_SOURCES EXCLUDE REGEX "screen\\.c$")
 list(APPEND HLE_SOURCES "${HLE_SCREEN_SRC}")
 
 add_executable(i76
-  src/host/main.c src/host/loader.c src/host/shims.c src/host/smack.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c src/host/keys.c src/host/display.c src/host/engine.c
+  src/host/main.c src/host/loader.c src/host/shims.c src/host/smack.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c src/host/keys.c src/host/display.c src/host/engine.c src/host/glide.c
+  src/host/glide_soft.c src/host/glide_gl.c src/host/glide_vk.c src/host/glide_d3d.c
   ${HLE_SOURCES} pcrecomp/runtime/cdda/cdda.c)
 target_include_directories(i76 PRIVATE src/host ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32 ${PCRECOMP}/runtime/cdda)
 target_compile_definitions(i76 PRIVATE ${I76_RECOMP_DEFS})
@@ -82,3 +83,6 @@ endif()
 target_compile_options(i76 PRIVATE -fno-strict-aliasing -fwrapv -g -rdynamic)
 target_link_options(i76 PRIVATE -no-pie)
 target_link_libraries(i76 PRIVATE i76_gen PkgConfig::SDL2 PkgConfig::SDL2_TTF dl m pthread)
+if(WIN32)
+  target_link_libraries(i76 PRIVATE d3d11 d3dcompiler)
+endif()

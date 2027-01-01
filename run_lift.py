@@ -205,7 +205,7 @@ PATCHES = {
 _SND = ('{ if (i76_sound_gate(MEM32(esp), MEM32(esp + 4u))) { RECOMP_CALL(sub_00423230); } else { eax = 0; } }')
 _RADAR = ('{ if (i76_radar_gate()) { RECOMP_CALL(sub_004250F0); } else { eax = 0; } }')
 _HAZIMP = ('{ if (i76_tick20()) { RECOMP_CALL(sub_004A7190); } }')
-_AIFIRE = ('{ uint32_t _rec = MEM32(esp + 0x1Cu); '
+_AIFIRE = ('{ uint32_t _rec = MEM32(esp + 0x18u); '
            'if (i76_aifire_should_call(_rec)) { RECOMP_CALL(sub_00418200); i76_aifire_store(_rec, (int)eax); } '
            'else { eax = (uint32_t)i76_aifire_result(_rec); } }')
 _AIEASE = ('{ uint32_t _o = MEM32(esp); i76_ai_ease_pre(_o); RECOMP_CALL(sub_00410170); i76_ai_ease_post(_o); }')
@@ -387,6 +387,138 @@ def sync_x87_rounding(body):
 
 def i76_fixups(body):
     """I76: let the mode enumeration callback accept widescreen/high modes."""
+    if 'RECOMP_ENTER(0x01C01BE0u)' in body:
+        # ZGLIDE Render command 5/6 (lights) draws a constant-white untextured
+        # polygon in the shipped plugin.  Bind the light material texture and
+        # draw it through the textured emitter with additive SRC_ALPHA/ONE
+        # blending, matching the software renderer's light pass.
+        body = body.replace(
+            '    /* cmp MEM32(0x1C2421C), 3 */ /* 0x01C01DE6: cmp dword ptr [0x1c2421c], 3 */\n'
+            '    _flag_a = (uint32_t)(MEM32(0x1C2421C)); _flag_b = (uint32_t)(3);',
+            '    /* I76 light pass: always apply textured light state */\n'
+            '    _flag_a = (uint32_t)(MEM32(0x1C2421C)); _flag_b = (uint32_t)(0x33);')
+        body = body.replace(
+            '    MEM32(0x1C2421C) = 3; /* 0x01C01DF9: mov dword ptr [0x1c2421c], 3 */',
+            '    MEM32(0x1C2421C) = 0x33; /* 0x01C01DF9: I76 light pass state */')
+        body = body.replace(
+            'L_01C01DF1:\n'
+            '    PUSH32(esp, 2); /* 0x01C01DF1: push 2 */\n'
+            'L_01C01DF3:\n'
+            '    PUSH32(esp, 1); /* 0x01C01DF3: push 1 */\n'
+            'L_01C01DF5:\n'
+            '    PUSH32(esp, 0); /* 0x01C01DF5: push 0 */\n'
+            'L_01C01DF7:\n'
+            '    PUSH32(esp, 1); /* 0x01C01DF7: push 1 */',
+            'L_01C01DF1:\n'
+            '    PUSH32(esp, 1); /* 0x01C01DF1: push 1 */\n'
+            'L_01C01DF3:\n'
+            '    PUSH32(esp, 0); /* 0x01C01DF3: push 0 */\n'
+            'L_01C01DF5:\n'
+            '    PUSH32(esp, 1); /* 0x01C01DF5: push 1 */\n'
+            'L_01C01DF7:\n'
+            '    PUSH32(esp, 3); /* 0x01C01DF7: push 3 */')
+        body = body.replace(
+            'L_01C01E19:\n'
+            '    PUSH32(esp, 2); /* 0x01C01E19: push 2 */\n'
+            'L_01C01E1B:\n'
+            '    PUSH32(esp, 1); /* 0x01C01E1B: push 1 */\n'
+            'L_01C01E1D:\n'
+            '    PUSH32(esp, 8); /* 0x01C01E1D: push 8 */\n'
+            'L_01C01E1F:\n'
+            '    PUSH32(esp, 3); /* 0x01C01E1F: push 3 */',
+            'L_01C01E19:\n'
+            '    PUSH32(esp, 1); /* 0x01C01E19: push 1 */\n'
+            'L_01C01E1B:\n'
+            '    PUSH32(esp, 0); /* 0x01C01E1B: push 0 */\n'
+            'L_01C01E1D:\n'
+            '    PUSH32(esp, 3); /* 0x01C01E1D: push 3 */\n'
+            'L_01C01E1F:\n'
+            '    PUSH32(esp, 3); /* 0x01C01E1F: push 3 */')
+        body = body.replace(
+            'L_01C01E31:\n'
+            '    PUSH32(esp, 2); /* 0x01C01E31: push 2 */',
+            'L_01C01E31:\n'
+            '    PUSH32(esp, 1); /* 0x01C01E31: push 1 */')
+        body = body.replace(
+            '    if (recomp_cond_cf(_flag_k, _flag_a, _flag_b, CC_NE, _cf)) goto L_01C01FE3; /* 0x01C01E56: jne 0x1c01fe3 */\n'
+            'L_01C01E5C:',
+            '    if (TEST_Z(_flag_a, _flag_b)) goto L_01C01E5C; /* 0x01C01E56: I76 textured light */\n'
+            '    PUSH32(esp, 1); /* textured mode */\n'
+            '    ecx = MEM32(esp + 0x20); /* desc */\n'
+            '    PUSH32(esp, ecx);\n'
+            '    PUSH32(esp, eax);\n'
+            '    PUSH32(esp, 0x01C1E300u);\n'
+            '    RECOMP_CALL(sub_01C02720);\n'
+            '    RECOMP_FLAGS_IN();\n'
+            '    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);\n'
+            '    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);\n'
+            '    esp = esp + 0x10u;\n'
+            '    _flag_k = FK_ADD;\n'
+            '    goto L_01C01FF6;\n'
+            'L_01C01E5C:')
+    if 'RECOMP_ENTER(0x01C01DDFu)' in body:
+        # Same command 5/6 light handler when lifted as its own entry point.
+        body = body.replace(
+            '    /* cmp MEM32(0x1C2421C), 3 */ /* 0x01C01DE6: cmp dword ptr [0x1c2421c], 3 */\n'
+            '    _flag_a = (uint32_t)(MEM32(0x1C2421C)); _flag_b = (uint32_t)(3);',
+            '    /* I76 light pass: always apply textured light state */\n'
+            '    _flag_a = (uint32_t)(MEM32(0x1C2421C)); _flag_b = (uint32_t)(0x33);')
+        body = body.replace(
+            '    MEM32(0x1C2421C) = 3; /* 0x01C01DF9: mov dword ptr [0x1c2421c], 3 */',
+            '    MEM32(0x1C2421C) = 0x33; /* 0x01C01DF9: I76 light pass state */')
+        body = body.replace(
+            '    PUSH32(esp, 2); /* 0x01C01DF1: push 2 */\n'
+            '    PUSH32(esp, 1); /* 0x01C01DF3: push 1 */\n'
+            '    PUSH32(esp, 0); /* 0x01C01DF5: push 0 */\n'
+            '    PUSH32(esp, 1); /* 0x01C01DF7: push 1 */',
+            '    PUSH32(esp, 1); /* 0x01C01DF1: push 1 */\n'
+            '    PUSH32(esp, 0); /* 0x01C01DF3: push 0 */\n'
+            '    PUSH32(esp, 1); /* 0x01C01DF5: push 1 */\n'
+            '    PUSH32(esp, 3); /* 0x01C01DF7: push 3 */')
+        body = body.replace(
+            '    PUSH32(esp, 2); /* 0x01C01E19: push 2 */\n'
+            '    PUSH32(esp, 1); /* 0x01C01E1B: push 1 */\n'
+            '    PUSH32(esp, 8); /* 0x01C01E1D: push 8 */\n'
+            '    PUSH32(esp, 3); /* 0x01C01E1F: push 3 */',
+            '    PUSH32(esp, 1); /* 0x01C01E19: push 1 */\n'
+            '    PUSH32(esp, 0); /* 0x01C01E1B: push 0 */\n'
+            '    PUSH32(esp, 3); /* 0x01C01E1D: push 3 */\n'
+            '    PUSH32(esp, 3); /* 0x01C01E1F: push 3 */')
+        body = body.replace(
+            '    PUSH32(esp, 2); /* 0x01C01E31: push 2 */',
+            '    PUSH32(esp, 1); /* 0x01C01E31: push 1 */')
+        body = body.replace(
+            '    if (TEST_NZ(_flag_a, _flag_b)) goto L_01C01FE3; /* 0x01C01E56: jne 0x1c01fe3 */\n'
+            'L_01C01E5C:',
+            '    if (TEST_Z(_flag_a, _flag_b)) goto L_01C01E5C; /* 0x01C01E56: I76 textured light */\n'
+            '    PUSH32(esp, 1); /* textured mode */\n'
+            '    ecx = MEM32(esp + 0x20); /* desc */\n'
+            '    PUSH32(esp, ecx);\n'
+            '    PUSH32(esp, eax);\n'
+            '    PUSH32(esp, 0x01C1E300u);\n'
+            '    RECOMP_CALL(sub_01C02720);\n'
+            '    RECOMP_FLAGS_IN();\n'
+            '    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x10u);\n'
+            '    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);\n'
+            '    esp = esp + 0x10u;\n'
+            '    _flag_k = FK_ADD;\n'
+            '    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);\n'
+            '    eax = 0;\n'
+            '    _cf = 0;\n'
+            '    _flag_k = FK_TEST;\n'
+            '    edi = POP32_VAL(esp);\n'
+            '    esi = POP32_VAL(esp);\n'
+            '    RECOMP_FLAGS_OUT(); esp += 4; { RECOMP_REGS_OUT(); return; }\n'
+            'L_01C01E5C:')
+    if 'RECOMP_ENTER(0x01C02B40u)' in body:
+        # Tall aspect-ratio textures (1x2): ZGLIDE derived the LOD from width
+        # only, uploading a 64x128 palette light cone with a 32x64 LOD.
+        body = body.replace(
+            'L_01C02B63:\n'
+            '    esi = MEM32(esp + 0x1C); /* 0x01C02B63: mov esi, dword ptr [esp + 0x1c] */',
+            'L_01C02B63:\n'
+            '    { int _bx = 8; while (_bx >= 0) { if (edi & (1u << _bx)) break; _bx--; } if (_bx > ecx) ecx = _bx; }\n'
+            '    esi = MEM32(esp + 0x1C); /* 0x01C02B63: mov esi, dword ptr [esp + 0x1c] */')
     if 'RECOMP_ENTER(0x00475180u)' in body:
         # The display init unconditionally disables mode index 6 (480x360);
         # keep it selectable for the replacement 1280x720 mode.

@@ -21,6 +21,7 @@
 #include "win32hle.h"
 #include "host.h"
 #include "i76.h"
+#include "glide.h"
 #include <pthread.h>
 static volatile int g_watch_armed;
 static void *g_watch_page;
@@ -85,8 +86,10 @@ static int write_bmp(const char *path, const uint8_t *rgb, int w, int h) {
     return 1;
 }
 static int dump_shot(const char *path) {
-    const uint8_t *px; const uint32_t *pal; int w, h, pitch, bpp;
-    if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, NULL)) return 0;
+    const uint8_t *px; const uint32_t *pal; int w, h, pitch, bpp; unsigned seq;
+    pal = NULL;
+    if (!i76_glide_get_frame(&px, &w, &h, &pitch, &bpp, &seq) &&
+        !hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq)) return 0;
     static uint8_t rgb[SHOT_W * SHOT_H * 3];
     int ow = w > SHOT_W ? SHOT_W : w, oh = h > SHOT_H ? SHOT_H : h;
     frame_rgb(px, w, h, pitch, bpp, pal, rgb, ow, oh);
@@ -193,6 +196,15 @@ static void on_proc_msg(uint32_t hwnd, uint32_t msg, uint32_t w, uint32_t l) {
     }
 }
 static void on_primary(void) {
+    { extern void i76_fps_gate(void); i76_fps_gate(); }
+    g_frames++;
+    if (i76_frames && g_frames >= i76_frames) {
+        if (i76_shot) dump_shot(i76_shot);
+        fprintf(stderr, "[host] %ld frames shown\n", g_frames);
+        hle_exit(0);
+    }
+}
+static void on_glide_swap(void) {
     { extern void i76_fps_gate(void); i76_fps_gate(); }
     g_frames++;
     if (i76_frames && g_frames >= i76_frames) {
@@ -551,7 +563,9 @@ static void i76_pump(void) {
         }
     }
     const uint8_t *px; const uint32_t *pal; int w, h, pitch, bpp; unsigned seq;
-    if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq)) return;
+    pal = NULL;
+    if (!i76_glide_get_frame(&px, &w, &h, &pitch, &bpp, &seq) &&
+        !hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq)) return;
     if (seq != g_last_seq) {
         g_last_seq = seq;
         uint32_t now = hle_ticks_ms();
@@ -571,6 +585,7 @@ static void *watchdog_thread(void *arg) {
     if (i76_shot) dump_shot(i76_shot);
     fprintf(stderr, "[watchdog] %d s: in sub_%08X, last import %s, %ld frames\n", s, g_cur_func,
             g_cur_import ? g_cur_import : "(none)", g_frames);
+    { extern void i76_glide_report(void); i76_glide_report(); }
     if (getenv("I76_WALK")) {   /* dump the game's block lists the commit walker uses */
         fprintf(stderr, "[walk] state: 5A7CD0=%08X 504C1C=%08X 4FE534=%08X 5DCF98=%08X 5DCF7C=%08X 4C2164=%08X 5DCEA0=%08X 541030=%08X 541034=%08X 504C00=%08X sh164=%08X\n",
                 MEM32(0x5A7CD0), MEM32(0x504C1C), MEM32(0x4FE534), MEM32(0x5DCF98), MEM32(0x5DCF7C), MEM32(0x4C2164),
@@ -650,38 +665,70 @@ static void on_fault(int sig, siginfo_t *si, void *uc) {
 
 static void usage(void) {
     printf("usage: i76 [--game DIR] --run [--headless] [--verbose] [--trace] [--watchdog S]\n"
-           "           [--fullscreen] [--mute] [--frames N] [--shot FILE.bmp]\n"
+           "           [--fullscreen] [--mute] [--frames N] [--shot FILE.bmp] [--] [GUEST ARGS...]\n"
            "  --game DIR    the game folder (default: game)\n"
            "  --run         run the game (I76.EXE) -- without it the host only loads the modules\n"
            "  --headless    no window, no sound device\n"
-           "  --verbose     each module and stub as it is bound\n");
+           "  --verbose     each module and stub as it is bound\n"
+           "  GUEST ARGS    passed to the game, e.g. -glide (after -- everything is a guest arg)\n");
 }
 
 static int i76_cursor_visible(void) { return hle_cursor_shown(); }
 
 int main(int argc, char **argv) {
     const char *game = "game";
-    int run = 0, fullscreen = 0, watchdog = 0, mute = 0;
+    int run = 0, fullscreen = 0, watchdog = 0, mute = 0, guest_only = 0;
+    static char guest_cmdline[8192] = "\"C:\\I76.EXE\"";
+    size_t guest_len = strlen(guest_cmdline);
     setvbuf(stderr, NULL, _IONBF, 0);
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--game") && i + 1 < argc) game = argv[++i];
-        else if (!strcmp(argv[i], "--run")) run = 1;
-        else if (!strcmp(argv[i], "--headless")) i76_headless = 1;
-        else if (!strcmp(argv[i], "--fullscreen")) fullscreen = 1;
-        else if (!strcmp(argv[i], "--fullscreen")) fullscreen = 1;
-        else if (!strcmp(argv[i], "--mute")) mute = 1;
-        else if (!strcmp(argv[i], "--verbose")) i76_verbose = 1;
-        else if (!strcmp(argv[i], "--trace")) win32hle_trace = 1;
-        else if (!strcmp(argv[i], "--watchdog") && i + 1 < argc) watchdog = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--frames") && i + 1 < argc) i76_frames = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--shot") && i + 1 < argc) {
+        if (!guest_only && !strcmp(argv[i], "--")) { guest_only = 1; continue; }
+        if (!guest_only && !strcmp(argv[i], "--game") && i + 1 < argc) game = argv[++i];
+        else if (!guest_only && !strcmp(argv[i], "--run")) run = 1;
+        else if (!guest_only && !strcmp(argv[i], "--headless")) i76_headless = 1;
+        else if (!guest_only && !strcmp(argv[i], "--fullscreen")) fullscreen = 1;
+        else if (!guest_only && !strcmp(argv[i], "--mute")) mute = 1;
+        else if (!guest_only && !strcmp(argv[i], "--verbose")) i76_verbose = 1;
+        else if (!guest_only && !strcmp(argv[i], "--trace")) win32hle_trace = 1;
+        else if (!guest_only && !strcmp(argv[i], "--watchdog") && i + 1 < argc) watchdog = atoi(argv[++i]);
+        else if (!guest_only && !strcmp(argv[i], "--frames") && i + 1 < argc) i76_frames = atoi(argv[++i]);
+        else if (!guest_only && !strcmp(argv[i], "--shot") && i + 1 < argc) {
             static char path[PATH_MAX];
             const char *s = argv[++i];
             if (s[0] != '/') { char cwd[PATH_MAX]; snprintf(path, sizeof path, "%s/%s", getcwd(cwd, sizeof cwd) ? cwd : ".", s); }
             else snprintf(path, sizeof path, "%s", s);
             i76_shot = path;
         }
-        else { usage(); return strcmp(argv[i], "--help") != 0; }
+        else if (!guest_only && !strcmp(argv[i], "--help")) { usage(); return 0; }
+        else if (!guest_only && argv[i][0] == '-' && argv[i][1] == '-') { usage(); return 1; }
+        else {
+            /* Forward the game's own arguments (-glide, -redline, -recordLoads, ...). */
+            const char *a = argv[i];
+            int needq = 0;
+            for (const char *p = a; *p; p++) if (*p == ' ' || *p == '\t' || *p == '"') needq = 1;
+            if (guest_len + strlen(a) + 4 >= sizeof guest_cmdline) { usage(); return 1; }
+            guest_cmdline[guest_len++] = ' ';
+            if (needq) {
+                guest_cmdline[guest_len++] = '"';
+                for (const char *p = a; *p; p++) {
+                    if (*p == '"') guest_cmdline[guest_len++] = '\\';
+                    guest_cmdline[guest_len++] = *p;
+                }
+                guest_cmdline[guest_len++] = '"';
+            } else {
+                memcpy(guest_cmdline + guest_len, a, strlen(a));
+                guest_len += strlen(a);
+            }
+            guest_cmdline[guest_len] = 0;
+        }
+    }
+    /* The host's hardware path is the game's Glide renderer unless the caller
+     * explicitly passed -glide already. */
+    if (!strstr(guest_cmdline, "-glide")) {
+        if (guest_len + 8 < sizeof guest_cmdline) {
+            memcpy(guest_cmdline + guest_len, " -glide", 7);
+            guest_len += 7;
+        }
     }
     char full[PATH_MAX];
     if (!getcwd(g_orig_cwd, sizeof g_orig_cwd)) g_orig_cwd[0] = 0;
@@ -702,12 +749,14 @@ int main(int argc, char **argv) {
     if (mute) hle_dsound_set_master(0.0f);
 
     win32hle_register(i76_shims);
+    win32hle_register(i76_glide_shims);
     win32hle_register(i76_smack_shims);
     win32hle_register(i76_msvcrt_shims);
     win32hle_register(i76_mci_shims);
     win32hle_register(win32hle_eh32);
+    hle_set_command_line(guest_cmdline);
     recomp_host_init();
-    i76_msvcrt_init();
+    i76_msvcrt_init(guest_cmdline);
     {   /* CD audio: the user's own I76_CD2 image, beside the game or in the project */
         char cue[PATH_MAX];
         const char *found = NULL;
@@ -722,7 +771,6 @@ int main(int argc, char **argv) {
     hle_set_drive('C', full);
     hle_set_drive('D', full);   /* CD2: CUTSCENE, MISSIONS */
     hle_set_drive('E', full);   /* CD1: I76.ZFS and the rest */
-    hle_set_command_line("\"C:\\I76.EXE\"");
     if (i76_load(full) != 0) return 1;
     printf(I76_TITLE " recomp host: %u lifted functions, %d modules, %d imports not implemented yet%s\n",
            recomp_dispatch_count, g_i76_nmod, g_i76_stubs, g_i76_stubs && !i76_verbose ? " (--verbose lists them)" : "");
@@ -744,6 +792,7 @@ int main(int argc, char **argv) {
     hle_screen_cursor_hook = i76_cursor_visible;
     hle_screen_key_hook = i76_key_hook;
     hle_dd_primary_hook = on_primary;
+    i76_glide_swap_hook = on_glide_swap;
     hle_proc_hook = on_proc_msg;
     hle_set_pump_hook(i76_pump);
     if (watchdog) {

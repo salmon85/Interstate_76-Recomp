@@ -14,7 +14,7 @@ generated source either (the lifted C is written to the gitignored
 
 | Stage | State |
 |---|---|
-| Lift | `I76.EXE` + `I76SHELL.DLL` + `STRLKUP.DLL` + `ZDX5DRAW.DLL`: 6,787 functions, 0 lift errors |
+| Lift | `I76.EXE` + `I76SHELL.DLL` + `STRLKUP.DLL` + `ZDX5DRAW.DLL` + `ZGLIDE.DLL`: 7,667 functions, 0 lift errors |
 | Boot | CRT, CD checks (CD1/CD2 volume labels), DirectDraw 640x480x8, DirectSound, GDI fonts |
 | Movies | The opening intro (`INTROF01.SMK`) and credits (`CREDF01.SMK`) play on launch (and mission cutscenes use the same player) through a self-contained Smacker decoder with video, palette updates and packed audio; Esc/Enter/click skips, `I76_SKIP_MOVIES=1` skips all cutscenes for fast scripted tests |
 | Display | Widescreen and high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800, 1024x768, 640x480) and a Fullscreen On/Off option, selectable from the shell's and the in-game Graphic Detail menus. First start detects the desktop mode, sizes the window to its shape and sets graphics options to high. Hor+ widescreen FOV, scaled/centred HUD with HUD-sprite squeeze, a 2500 m rear-view mirror, and extended visual detail: 1500 m far clip, terrain shape detail x8, terrain/road textures x8, object LOD x8, shadows to 200 m, roads to 1500 m, and ground clutter to 300 m |
@@ -22,6 +22,7 @@ generated source either (the lifted C is written to the gitignored
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
 | Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), BUILD AND REPAIR FORM, and Save/Load Bookmark screens (save writes `savegame.dir` / `save*.cmp`; load restores the saved inventory/salvage state), with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
+| 3D renderer | Default 3D path is the game's Glide renderer: lifted `ZGLIDE.DLL` on a host `glide2x` shim (Glide state, vertex/texture decode, batching, 640x480 RGB565 LFB composition with 2D HUD/menus/FMVs) with OpenGL/GLES, Vulkan, build-gated Direct3D (Windows) and CPU software backends. The Graphics API setting selects the backend and falls back to software when unavailable |
 | 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at the selected display mode (up to 1920x1080 / 1920x1200), and vanilla controls respond (numeric keypad arrows drive, dedicated arrows glance/look, Space or left mouse fires, WASD keeps its stock bindings) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md`. The simulation runs on a fixed 24 Hz physics step with render interpolation (including scripted/cutscene cameras) and 20 Hz AI/effect parity, so 30/60/120/165 FPS settings keep the same physics and AI timing as stock 20 FPS; failing a mission and choosing Resume restarts it cleanly, the B weapon-zoom/binocular mask also works in the widescreen modes without the near ground flickering away to sky, and pressing C plays the CB poetry routine with the hand-with-radio sprite raised in both the 3D cockpit and the 2D dash. The in-game Options Menu (Esc) draws its labels/prices, and guest x87 rounding-mode sync removes the horizontal span seams in the 3D view |
 | Campaign, missions | Full 17-trip campaign works end-to-end — TRIP -> NEW TRIP plays T01; mission success returns to post-mission salvage (with the Save Bookmark reminder modal after later trips), opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02 ... T17). The special T12 -> T13 "YOU ARE UNCONSCIOUS" transition is fixed, the T16 CHOOSE YOUR VEHICLE screen starts T17, and finishing T17 rolls the ending credits. Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Natural MELEE -> AUTO MELEE -> SCENARIO/INSTANT MELEE opens the entry form (f20=4); the f20=5 promotion is the multiplayer/comm path, not yet verified; see `docs/NOTES.md` |
 
@@ -43,9 +44,10 @@ through `1920x1080`, `1920x1200`, `1600x900`, `1280x720`, `1280x800`,
 `vulkan`, plus `direct3d` on Windows), `FPS LIMIT` (`20`, `30`, `60`, `120`,
 `165`, `200`) and `BACK`; changes apply live and Done saves them in
 `I76PLYR.DEF` (the Fullscreen On/Off state and F11 toggle also persist
-immediately). The API selects the SDL renderer backend and the FPS limit
-paces frames; the default is `opengl` at 60 FPS, and an unavailable backend
-falls back to OpenGL/software. The Far Visibility Range far clip is
+immediately). The API selects both the SDL presenter and the Glide 3D
+backend, and the FPS limit paces frames; the default is `opengl` at 60 FPS,
+and an unavailable backend falls back to OpenGL/software (the Glide path
+falls back to its CPU software backend). The Far Visibility Range far clip is
 extended from 600 m to 1500 m; terrain shape detail, terrain/road textures,
 object LOD, shadows (200 m), roads (1500 m) and ground clutter (300 m) are
 raised so distant terrain, mountains, roads and scenery stay detailed.
@@ -74,9 +76,9 @@ a Hor+ field of view, and the HUD is scaled and centred.
 - MULTI MELEE / the entry form's f20=5 network-session start is not yet
   supported (single-player TRAINING, NEW TRIP and AUTO MELEE work via f20=2
   and f20=4).
-- The software rasteriser's 2048x1024 span limit caps rendering below the
-  display mode on the two largest modes; 4K and ultrawide resolutions are not
-  offered.
+- The 8bpp software rasteriser path caps rendering at 2048x1024 on the two
+  largest modes; the Glide path renders into 640x480 targets scaled by the
+  presenter. 4K and ultrawide resolutions are not offered.
 
 ## Outside CD-ROM drives
 
@@ -101,7 +103,7 @@ git clone https://github.com/sp00nznet/pcrecomp pcrecomp
 
 # 2. game files: the contents of CD 1 and CD 2 (and the Nitro Pack's UPGRADE
 #    folder) extracted into ./game, with the 1998 Nitro I76.EXE:
-#    I76.EXE, I76SHELL.DLL, STRLKUP.DLL, ZDX5DRAW.DLL, I76.ZFS, I76.ZIX,
+#    I76.EXE, I76SHELL.DLL, STRLKUP.DLL, ZDX5DRAW.DLL, ZGLIDE.DLL, I76.ZFS, I76.ZIX,
 #    MISSIONS/, CUTSCENE/, MISS16/, MISS8/, ...  (see docs/INSTALL.md)
 
 # 3. analyse, lift, build
@@ -141,8 +143,10 @@ the Options Menu.
 | `src/host/fpu.c` | `recomp_fldcw`: syncs guest x87 rounding mode to host `fesetround` |
 | `src/host/keys.c` | SDL key hook: real PS/2 scan codes for keypad keys (vanilla controls) |
 | `src/host/engine.c` | Fixed-step physics, render interpolation, 20 Hz AI/effect parity, collision timing/dedupe, detail distances and HUD squeeze |
-| `src/host/main.c` | the host program, screenshots, frame pump |
+| `src/host/main.c` | the host program, guest command-line forwarding (`-glide` default), screenshots, frame pump |
 | `src/host/display.c` | resolution mode table/labels, HUD layout rebuild, Hor+ FOV/aspect, first-start detection and high presets, Graphic Detail options (Fullscreen / Graphics API / FPS Limit), persistence and frame pacing |
+| `src/host/glide.c` | host `glide2x` shim: Glide state, `GrVertex`/`GrTexInfo` decode, texture conversion/cache, batching, RGB565 LFB lock/unlock and swap/presentation |
+| `src/host/glide_backend.h`, `glide_gl.c`, `glide_vk.c`, `glide_d3d.c`, `glide_soft.c` | backend-agnostic Glide render targets: OpenGL/GLES, Vulkan, Windows Direct3D 11, CPU software fallback |
 | `tools/patch_gdidc.py` | build-dir 8bpp GDI text patch for pcrecomp `gdidc.c` |
 | `tools/patch_screen.py` | build-dir SDL window sizing, live renderer API switching and FPS-limit pacing patch for pcrecomp `screen.c` |
 

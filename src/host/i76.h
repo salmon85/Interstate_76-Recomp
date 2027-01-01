@@ -35,7 +35,7 @@ int  i76_free_library(uint32_t base);
 uint32_t i76_data_import(const char *name);      /* msvcrt.c: guest VA of a data import, or 0 */
 
 /* msvcrt.c */
-void i76_msvcrt_init(void);
+void i76_msvcrt_init(const char *cmdline);
 extern const win32hle_shim i76_msvcrt_shims[];
 extern const win32hle_shim i76_shims[];
 extern const win32hle_shim i76_mci_shims[];

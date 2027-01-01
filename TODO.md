@@ -45,3 +45,8 @@
 - [x] Draw the CB poetry hand-with-radio sprite in the 3D cockpit as well as the stock 2D dash overlay
 - [x] Fix B zoom ground flicker by rebuilding the terrain footprint hull with a monotone chain
 - [x] Fix mission-failure Resume/retry crash in SmackBufferOpen by using the 16-bit width/height low halves
+- [x] Lift ZGLIDE.DLL and implement the host glide2x shim with backend-agnostic LFB composition (textures, state, batching, 2D overlay)
+- [x] Implement OpenGL/GLES, Vulkan, build-gated Direct3D and CPU software Glide backends; wire Graphics API live switching and fallback
+- [x] Investigate and fix T03 night-mission headlight reach/appearance (ZGLIDE textured light pass + 1x2 light-cone LOD)
+- [x] Investigate and fix post-attack dead car controls / won't start (`_AIFIRE` cache keyed on per-weapon facts pointer)
+- [x] Verify saves unchanged, update docs/README/TODO, commit and push

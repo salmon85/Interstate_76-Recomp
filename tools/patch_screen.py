@@ -101,7 +101,9 @@ void hle_screen_set_fps_limit(int fps) {
 }
 int hle_screen_fps_limit(void) { return g_fps_limit; }
 
+int i76_skip_screen_pace;
 static void pace(void) {
+    if (i76_skip_screen_pace) return;
     if (g_fps_limit > 0) {
         static uint64_t last;
         double freq = (double)SDL_GetPerformanceFrequency(), period = 1.0 / g_fps_limit;
@@ -129,6 +131,23 @@ static void pace(void) {
 
 PACE_OLD = """static void pace(void) {
     static uint64_t last_call;"""
+
+PRESENT_OLD = """static void present(int flip) {
+    const uint8_t *px;
+    const uint32_t *pal;
+    int w, h, pitch, bpp;
+    unsigned seq;
+    pal = NULL;
+    if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq) && !hle_gdi_window_frame(&px, &w, &h, &pitch, &bpp, &seq)) return;"""
+
+PRESENT_NEW = """extern int i76_glide_get_frame(const uint8_t **px, int *w, int *h, int *pitch, int *bpp, unsigned *seq);
+static void present(int flip) {
+    const uint8_t *px;
+    const uint32_t *pal;
+    int w, h, pitch, bpp;
+    unsigned seq;
+    pal = NULL;
+    if (!i76_glide_get_frame(&px, &w, &h, &pitch, &bpp, &seq) && !hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq) && !hle_gdi_window_frame(&px, &w, &h, &pitch, &bpp, &seq)) return;"""
 
 OPEN_OLD = """#ifdef __EMSCRIPTEN__
     /* In a browser the game runs on a worker thread and the canvas belongs
@@ -185,6 +204,7 @@ def main():
         return
     for old, new, what in ((WIN_OLD, WIN_NEW, 'window creation'),
                            (PACE_OLD, API_BLOCK_NEW, 'pace'),
+                           (PRESENT_OLD, PRESENT_NEW, 'present'),
                            (OPEN_OLD, OPEN_NEW, 'renderer creation')):
         if old not in s:
             sys.exit(f'patch_screen.py: {what} hunk not found in {src}')

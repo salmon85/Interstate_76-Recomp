@@ -103,7 +103,7 @@ static uint32_t st_new(FILE *f) {
     return 0;
 }
 
-void i76_msvcrt_init(void) {
+void i76_msvcrt_init(const char *cmdline) {
     /* _pctype: 258 uint16 entries ([-1] = 0, [c] at +2*(c+1)) */
     uint16_t *pt = (uint16_t *)hle_alloc(258 * 2);
     for (int c = 0; c < 256; c++) pt[c + 1] = (uint16_t)ctype_mask((unsigned char)c);
@@ -116,9 +116,11 @@ void i76_msvcrt_init(void) {
     /* __mb_cur_max: int variable, 1 */
     d_mb_cur_max_var = hle_va(hle_alloc(4));
     MEM32(d_mb_cur_max_var) = 1;
-    /* _acmdln: char* variable -> the command line "C:\I76.EXE" */
-    char *cl = (char *)hle_alloc(64);
-    snprintf(cl, 64, "C:\\I76.EXE");
+    /* _acmdln: char* variable -> the guest command line, including args */
+    if (!cmdline || !*cmdline) cmdline = "\"C:\\I76.EXE\"";
+    size_t clen = strlen(cmdline) + 1;
+    char *cl = (char *)hle_alloc(clen);
+    memcpy(cl, cmdline, clen);
     d_cmdline_va = hle_va(cl);
     d_acmdln_var = hle_va(hle_alloc(4));
     MEM32(d_acmdln_var) = d_cmdline_va;
@@ -507,14 +509,79 @@ static void m_difftime(void) {
 }
 
 /* ---- CRT start-up and exit ------------------------------------------------ */
+/* Split a Windows command line the way the MSVC CRT does: whitespace
+ * separates arguments, double quotes group, and backslashes before a quote
+ * follow the backslash/quote rules. */
+static int split_cmdline(const char *cmd, char ***out) {
+    size_t cap = 16, n = 0;
+    char **v = (char **)malloc(cap * sizeof *v);
+    if (!v) return 0;
+    const char *p = cmd ? cmd : "";
+    for (;;) {
+        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+        if (!*p) break;
+        size_t blen = 0, bcap = 64;
+        char *b = (char *)malloc(bcap);
+        if (!b) break;
+        int in_quote = 0;
+        while (*p) {
+            if (!in_quote && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) break;
+            if (*p == '\\') {
+                const char *q = p;
+                while (*q == '\\') q++;
+                size_t bs = (size_t)(q - p);
+                if (*q == '"') {
+                    while (bs >= 2) {
+                        if (blen + 1 >= bcap) { bcap *= 2; b = (char *)realloc(b, bcap); }
+                        b[blen++] = '\\'; bs -= 2;
+                    }
+                    if (bs) { in_quote = !in_quote; q++; bs = 0; }
+                    else { p = q; continue; }
+                    p = q;
+                    continue;
+                }
+                while (bs--) {
+                    if (blen + 1 >= bcap) { bcap *= 2; b = (char *)realloc(b, bcap); }
+                    b[blen++] = '\\';
+                }
+                p = q;
+                continue;
+            }
+            if (*p == '"') {
+                if (in_quote && p[1] == '"') {
+                    if (blen + 1 >= bcap) { bcap *= 2; b = (char *)realloc(b, bcap); }
+                    b[blen++] = '"'; p += 2; continue;
+                }
+                in_quote = !in_quote; p++; continue;
+            }
+            if (blen + 1 >= bcap) { bcap *= 2; b = (char *)realloc(b, bcap); }
+            b[blen++] = *p++;
+        }
+        if (blen + 1 >= bcap) { bcap *= 2; b = (char *)realloc(b, bcap); }
+        b[blen++] = 0;
+        if (n + 2 > cap) { cap *= 2; v = (char **)realloc(v, cap * sizeof *v); }
+        v[n++] = b;
+    }
+    if (n == 0) {
+        v[n++] = strdup("I76.EXE");
+    }
+    *out = v;
+    return (int)n;
+}
 static void m_getmainargs(void) {
     /* (int *argc, char ***argv, char ***env, int doWildCard, _startupinfo *si) */
     uint32_t pargc = A32(0), pargv = A32(1), penv = A32(2);
-    char *argv0 = G(d_cmdline_va);
-    uint32_t vec = hle_va(hle_alloc(12));
-    uint32_t a0 = hle_guest_strdup(argv0 && *argv0 ? argv0 : "I76.EXE");
-    MEM32(vec) = a0; MEM32(vec + 4) = 0; MEM32(vec + 8) = 0;
-    if (pargc) MEM32(pargc) = 1;
+    char **args = NULL;
+    int argc = split_cmdline(G(d_cmdline_va), &args);
+    if (argc <= 0) argc = 1;
+    uint32_t vec = hle_va(hle_alloc((uint32_t)(argc + 1) * 4u));
+    for (int i = 0; i < argc; i++) {
+        MEM32(vec + (uint32_t)i * 4u) = hle_guest_strdup(args[i]);
+        free(args[i]);
+    }
+    free(args);
+    MEM32(vec + (uint32_t)argc * 4u) = 0;
+    if (pargc) MEM32(pargc) = (uint32_t)argc;
     if (pargv) MEM32(pargv) = vec;
     if (penv) { uint32_t env = hle_va(hle_alloc(8)); MEM32(env) = 0; MEM32(env + 4) = 0; MEM32(penv) = env; }
     CRET(0);

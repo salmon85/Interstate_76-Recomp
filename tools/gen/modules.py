@@ -8,6 +8,7 @@ from 0x01000000, below 0x10000000 where win32hle puts the guest's heap:
 - I76SHELL.DLL   the front-end shell (ShellMain), loaded by I76.EXE on demand
 - STRLKUP.DLL    string table lookup, imported by I76.EXE statically
 - ZDX5DRAW.DLL   the DirectDraw software 3D renderer, loaded on demand
+- ZGLIDE.DLL     the 3dfx Glide 3D renderer plugin, loaded on demand
 
 The Nitro Pack's 1998 build (I76.EXE 1,050,624 bytes, 1998-02-19).
 
@@ -24,10 +25,11 @@ MODULES = (
     ('shell',   'I76SHELL.DLL',  0x01000000, 0x00100000, 0x34EBBEF4),
     ('strlkup', 'STRLKUP.DLL',   0x01400000, 0x00012000, 0x338B5E9B),
     ('zdx5',    'ZDX5DRAW.DLL',  0x01800000, 0x0007A000, 0x34E6689D),
+    ('zglide',  'ZGLIDE.DLL',    0x01C00000, 0x0018B000, 0x34F77CBA),
 )
 
 # Modules loaded with LoadLibrary rather than at the start.
-ON_DEMAND = {'shell', 'zdx5'}
+ON_DEMAND = {'shell', 'zdx5', 'zglide'}
 
 LOWEST, HEAP = 0x00400000, 0x10000000
 

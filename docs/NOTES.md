@@ -10,11 +10,12 @@ to the campaign. Addresses are the rebased module bases this repo lifts with
 | I76SHELL.DLL | 0x01000000 |
 | STRLKUP.DLL | 0x01400000 |
 | ZDX5DRAW.DLL | 0x01800000 |
+| ZGLIDE.DLL | 0x01C00000 |
 
 ## What works
 
-- `I76.EXE`, `I76SHELL.DLL`, `STRLKUP.DLL`, `ZDX5DRAW.DLL` lift with 0 errors,
-  6,787 functions in one dispatch table.
+- `I76.EXE`, `I76SHELL.DLL`, `STRLKUP.DLL`, `ZDX5DRAW.DLL` and `ZGLIDE.DLL`
+  lift with 0 errors, 7,667 functions in one dispatch table.
 - MSVCRT answered in `src/host/msvcrt.c`; the rest of the imports answer from
   pcrecomp's `runtime/win32hle`, with host shims for the game's CD checks and
   CD audio.
@@ -1519,6 +1520,24 @@ the modal and starts the next mission.
   renderer's ceiling (~120 fps headless 640x480), TRAINING driving/firing at
   60/120 FPS and the full T01 -> salvage save -> salvage/BRF -> T02 flow.
 
+### Post-attack dead car controls / won't start
+
+After an enemy attack the player's car could lock its controls and refuse to
+start. That state is the game's normal dead-vehicle path (`+0x454` bit `0x20`,
+node flag `0x200`, menu-only input, death camera, mission fail after 5 s), but
+the attack that triggered it was wrong. The 20 Hz `AI_ShouldFire` cache in
+`run_lift.py` `_AIFIRE` keyed its record on `MEM32(esp + 0x1Cu)`, the 8th stack
+argument, which is a pointer to the caller's stack-local frame, instead of
+`MEM32(esp + 0x18u)`, the 7th argument and actual per-weapon facts pointer
+that `sub_00418200` reads as `[ebp + 0x20]`. Every AI weapon at the same call
+depth (`enemy1`..`enemy6` in T03, and artillery) therefore shared one cached
+result: a true roll made every enemy weapon fire every render frame, bypassing
+per-weapon aim/LOS/skill/friendly-fire checks and RNG, and shredding the
+player's car and tyres into the dead state. `_AIFIRE` now keys the cache on
+`esp + 0x18` at all three call sites (`sub_00414EF0` and `sub_00462A90`
+paths), preserving per-weapon decisions. The OR-latch on `+0xEC`/`+0x100`
+remains correct for one-frame ignition/lights pulses at high frame rates.
+
 ### Vanilla controls restored
 
 `src/host/keys.c` still supplies the real PS/2 set-1 scan codes for keypad
@@ -1592,3 +1611,88 @@ the setup call) rebuilds the same five points with a monotone chain in
 doubles and writes the planes in the exe's format. `I76_TERRAIN_HULL_FIX=0`
 disables it. Verified B zoom driving in T01 at 1920x1080 and 1920x1200 with
 no ground drop-outs, plus the T01 -> salvage save -> salvage/BRF -> T02 flow.
+
+## Glide 3D renderer path: host glide2x shim and backends
+
+Interstate '76 ships both a DirectDraw 8bpp software 3D rasteriser
+(`ZDX5DRAW.DLL`) and a 3dfx Glide renderer plugin (`ZGLIDE.DLL`), selected by
+the game's `-glide` command-line flag. The recompiler now lifts `ZGLIDE.DLL`
+as a fifth module (`tools/gen/modules.py`: base `0x01C00000`, stamp
+`0x34F77CBA`, on demand, 879 functions) and supplies the 39 `glide2x.dll`
+exports directly from the host (`src/host/glide.c`) instead of chaining
+through an external wrapper.
+
+The host argument parser forwards guest arguments (`--` ends host options)
+and the host appends `-glide` to the guest command line when absent, so the
+hardware path is the default while `-glide` remains idempotent. `msvcrt.c`
+builds the guest `argc`/`argv` from that real command line.
+
+`glide.c` is backend-agnostic: it decodes ZGLIDE's 60-byte `GrVertex`
+(screen x/y/z, iterated r/g/b, ooz, a, oow and TMU0 sow/tow/oow), subtracts
+the 786432 px x/y bias, decodes the 20-byte `GrTexInfo`, maintains the Glide
+state (combine, alpha combine, blend, chroma, fog, clamp/filter, render
+buffer), converts `ARGB_1555`/`RGB_565`/`ARGB_4444`/`P_8` textures and caches
+them by TMU address. Triangles are batched by state and drawn into two
+offscreen 640x480 RGBA targets through a small `glide_backend_t` interface:
+
+- `glide_gl.c`: headless EGL/GLES2 backend (FBO targets, GLSL combine/blend
+  shader, RGBA-to-RGB565 readback) as the OpenGL baseline.
+- `glide_vk.c`: headless Vulkan 1.0 backend (dynamic `libvulkan.so.1`,
+  SPIR-V shaders in `glide_vk_spv.h`, offscreen images, cached descriptor
+  sets and pipelines, host-cached staging for fast readback/upload).
+- `glide_d3d.c`: Direct3D 11 backend gated to Windows builds (MinGW
+  cross-compile checked; runtime not tested on Linux).
+- `glide_soft.c`: CPU rasteriser fallback (bilinear/point sampling, chroma
+  and alpha discard, combine, blend, clear/read/upload).
+
+`grLfbLock`/`grLfbUnlock` read the RGB565 front buffer into the guest LFB so
+ZGLIDE's 2D HUD/menus/FMVs compose over 3D, then upload edited regions back.
+`grBufferSwap` swaps the two offscreen targets, composes the front-buffer
+RGB565 frame and hands it to the patched SDL presenter (and `--shot` /
+`I76_AUTO` screenshots); the presenter skips duplicate pacing because the
+Glide swap already paces through `i76_fps_gate()`. The Graphics API setting
+(`software`/`opengl`/`vulkan`/`direct3d`) selects the Glide backend live via
+`i76_glide_set_api`; a live switch preserves both targets via an RGB565
+round-trip and lazily re-uploads cached textures, and an unavailable backend
+falls back to software.
+
+Verified headless T03 (night mission) with the save-load recipe: OpenGL
+renders 2008 frames/7.3M triangles, Vulkan 936 frames/3.0M triangles at
+~117 fps (readback ~0.8 ms, upload ~0.85 ms), software ~21 fps; all three
+produce matching scene screenshots (sky, terrain, road, car, headlight beam,
+cockpit) and clean 2D overlay. Live opengl -> vulkan -> software -> opengl
+switching inside a running mission kept rendering and preserved the frame,
+windowed SDL presentation works, and the software fallback runs the same
+scene. The default T03 run exercises ZGLIDE's `ARGB_1555` textures and
+`P_8`/`RGB_565` conversion paths; screenshots are in `/tmp/opencode/gl_t03`,
+`/tmp/opencode/vk_t03`, `/tmp/opencode/soft_t03`.
+
+### T03 night headlights
+
+In Glide mode the game's light emitter `sub_00427370` calls `Render(5)` twice
+with the light's vertex list and material descriptor. The game resolves the
+descriptor texture through `sub_0042F6B0(2, arg4)` and draws two textured
+passes in the 8bpp software renderer (multiplicative and additive flags).
+ZGLIDE dispatches Render command 5/6 to `sub_01C01DDF`, which ignored the
+material descriptor: it set a constant white colour, untextured combine and
+`grAlphaBlendFunction(2,4,0,0)`, drawing flat hard-edged additive polygons
+instead of the beam.
+
+The light material is a palette-indexed 64x128 texture (`material+8` pixel
+indices, `material+0xC` luma palette table, transparent index `0xFF`); ZGLIDE
+converts it to an `ARGB_1555` buffer in `sub_01C01090` and fills `GrTexInfo`
+in `sub_01C02B40`. Two `i76_fixups` changes in `run_lift.py` repair the path:
+
+- `sub_01C01DDF` (the Render dispatcher's embedded command handler and its
+  standalone entry) now binds the descriptor texture and draws it through
+  ZGLIDE's textured emitter `sub_01C02720` (`0x01C1E300` vertex context)
+  with additive `SRC_ALPHA`/`ONE` blending, matching the software light pass.
+- `sub_01C02B40` computed the LOD from the material width only, so a 64x128
+  aspect-1x2 texture was uploaded as LOD 2 (32x64 texels) while 8192 bytes of
+  converted data were supplied; the shim read only a quarter of the texture.
+  The LOD now uses the larger of width/height, uploading the full 64x128
+  image.
+
+Verified T03 save-load rendering on OpenGL, Vulkan and the software Glide
+backend: the textured light pool reaches ahead of the car as in the software
+renderer, with the 2D HUD overlay intact and save files unchanged.

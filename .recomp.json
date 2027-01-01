@@ -11,7 +11,8 @@
     "files": [
       { "name": "I76SHELL.DLL", "sha1": "7ce4c0265a3e142d8738aab9b783b3d3dd9fdf07", "crc32": "704693f2", "size": 352256 },
       { "name": "STRLKUP.DLL", "sha1": "02b5774f36c01f42e5131d2de728e41bd284531d", "crc32": "93c88364", "size": 55808 },
-      { "name": "ZDX5DRAW.DLL", "sha1": "82c6f6d837be7e1408a4fb0eb70581dca7660623", "crc32": "41ad006d", "size": 84992 }
+      { "name": "ZDX5DRAW.DLL", "sha1": "82c6f6d837be7e1408a4fb0eb70581dca7660623", "crc32": "41ad006d", "size": 84992 },
+      { "name": "ZGLIDE.DLL", "sha1": "4450954f4d4aa6c32fb1d13759f7004534a96e71", "crc32": "e193e4bd", "size": 132096 }
     ]
   },
   "project": "Interstate '76 — Static Recompilation",
@@ -22,5 +23,5 @@
   "maintainers": [
     { "name": "salmon85", "link": "https://github.com/salmon85/Interstate_76-Recomp" }
   ],
-  "notes": "Uses the 1998 Nitro Pack I76.EXE build with data from CD1/CD2 and the Nitro UPGRADE folder; no game files are included. Shell screens, save/load bookmarks and the full 17-trip single-player campaign work end-to-end (T01-T17, including the T12->T13 special transition, T16 CHOOSE YOUR VEHICLE screen and T17 ending credits). TRAINING, NEW TRIP and AUTO MELEE (f20=2/4) work; see docs/NOTES.md for scripted I76_AUTO recipes. Graphic Detail includes Fullscreen, Graphics API (software/opengl/vulkan; direct3d on Windows) and FPS Limit (20/30/60/120/165/200). Known issues: the opening mission script briefly locks driving input, and MULTI MELEE/f20=5 network-session start is not implemented."
+  "notes": "Uses the 1998 Nitro Pack I76.EXE build with data from CD1/CD2 and the Nitro UPGRADE folder; no game files are included. Shell screens, save/load bookmarks and the full 17-trip single-player campaign work end-to-end (T01-T17, including the T12->T13 special transition, T16 CHOOSE YOUR VEHICLE screen and T17 ending credits). TRAINING, NEW TRIP and AUTO MELEE (f20=2/4) work; see docs/NOTES.md for scripted I76_AUTO recipes. Graphic Detail includes Fullscreen, Graphics API (software/opengl/vulkan; direct3d on Windows) and FPS Limit (20/30/60/120/165/200). The default 3D path runs the game's Glide renderer (ZGLIDE.DLL) on the host glide2x shim with OpenGL/Vulkan/Direct3D/software backends and 640x480 RGB565 LFB composition for the 2D overlay. Known issues: the opening mission script briefly locks driving input, and MULTI MELEE/f20=5 network-session start is not implemented."
 }
