@@ -32,6 +32,9 @@
 - [x] Fix T01 map crash (SIGBUS in `sub_00493550` height sampler) by making `CopyFileA` atomic so `another.sat` is never truncated under a live mapping
 - [x] Persist Fullscreen On/Off changes (including F11) immediately in `I76PLYR.DEF` while preserving API/FPS bytes
 - [ ] Implement MULTI MELEE / f20=5 network-session path
+- [x] Fix Glide renderer resolution options stuck at 640x480: mark all resolution entries available and size the Glide wrapper, ZGLIDE device, backends and LFB from the selected render mode
+- [x] Fix stale 640x480 frame-border seam in Glide widescreen modes (`sub_0042CD90`)
+- [x] Verify shell resolution cycling/persistence, all seven modes on Glide (Vulkan/OpenGL/software), T03 headlights and TRAINING HUD; saves unchanged
 
 - [x] Fix shell modal input freeze in real SDL windows by pumping SDL events from GetCursorPos/GetAsyncKeyState/GetKeyState
 - [x] Add fixed 24 Hz physics step, exact frame dt, render interpolation, input latch and 20 Hz effect/AI parity for 30/60/120/165/200 FPS

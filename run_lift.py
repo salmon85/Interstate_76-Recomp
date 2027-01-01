@@ -519,6 +519,55 @@ def i76_fixups(body):
             'L_01C02B63:\n'
             '    { int _bx = 8; while (_bx >= 0) { if (edi & (1u << _bx)) break; _bx--; } if (_bx > ecx) ecx = _bx; }\n'
             '    esi = MEM32(esp + 0x1C); /* 0x01C02B63: mov esi, dword ptr [esp + 0x1c] */')
+    if 'RECOMP_ENTER(0x00433DF0u)' in body:
+        # Glide renderer init: size the device/render context from the selected
+        # widescreen/display mode instead of the stock 640x480, and keep every
+        # resolution entry selectable in the shell options.
+        body = body.replace(
+            '    ebp = 0x1E0u; /* 0x00433E0E: mov ebp, 0x1e0 */',
+            '    ebp = i76_display_render_h(); /* Glide render height */')
+        body = body.replace(
+            '    eax = 0x280u; /* 0x00433E16: mov eax, 0x280 */',
+            '    eax = i76_display_render_w(); /* Glide render width */')
+        body = body.replace(
+            '_flag_b = (uint32_t)(0xE00001E0u);',
+            '_flag_b = (uint32_t)(0xE0000000u);')
+        body = body.replace(
+            '    ecx = ecx & 0xE00001E0u; /* 0x00433E1B: and ecx, 0xe00001e0 */',
+            '    ecx = ecx & 0xE0000000u; /* keep high flags */')
+        body = body.replace(
+            '    MEM32(eax) = 0; /* 0x00433F80: mov dword ptr [eax], 0 */',
+            '    MEM32(eax) = 1; /* Glide: every resolution entry available */')
+    if 'RECOMP_ENTER(0x00434100u)' in body:
+        body = body.replace(
+            '    edx = 0x1E0u; /* 0x0043410A: mov edx, 0x1e0 */',
+            '    edx = i76_display_render_h(); /* Glide render height */')
+        body = body.replace(
+            '    esi = 0x280u; /* 0x0043411E: mov esi, 0x280 */',
+            '    esi = i76_display_render_w(); /* Glide render width */')
+        body = body.replace(
+            '    MEM32(esp + 0x7C) = 0x27Fu; /* 0x00434188: mov dword ptr [esp + 0x7c], 0x27f */',
+            '    MEM32(esp + 0x7C) = i76_display_render_w() - 1u; /* rect right */')
+        body = body.replace(
+            '    MEM32(esp + 0x80) = 0x1DFu; /* 0x00434190: mov dword ptr [esp + 0x80], 0x1df */',
+            '    MEM32(esp + 0x80) = i76_display_render_h() - 1u; /* rect bottom */')
+    if 'RECOMP_ENTER(0x00434340u)' in body:
+        body = body.replace(
+            '    PUSH32(esp, 0x1E0u); /* 0x00434381: push 0x1e0 */',
+            '    PUSH32(esp, i76_display_render_h()); /* render height */')
+        body = body.replace(
+            '    PUSH32(esp, 0x1DFu); /* 0x0043439F: push 0x1df */',
+            '    PUSH32(esp, i76_display_render_h() - 1u); /* rect bottom */')
+        body = body.replace(
+            '    PUSH32(esp, 0x27Fu); /* 0x004343A4: push 0x27f */',
+            '    PUSH32(esp, i76_display_render_w() - 1u); /* rect right */')
+    if 'RECOMP_ENTER(0x0042CD90u)' in body:
+        # Frame border strips were positioned at the stock 640x480 edges; move
+        # them to the selected render size so widescreen modes have no seam.
+        body = body.replace('0x43EF8000u', 'i76_display_render_hm1_bits()')
+        body = body.replace('0x43F00000u', 'i76_display_render_h_bits()')
+        body = body.replace('0x441FC000u', 'i76_display_render_wm1_bits()')
+        body = body.replace('0x44200000u', 'i76_display_render_w_bits()')
     if 'RECOMP_ENTER(0x00475180u)' in body:
         # The display init unconditionally disables mode index 6 (480x360);
         # keep it selectable for the replacement 1280x720 mode.
@@ -835,6 +884,9 @@ def main():
                 'void i76_hud_quad_pre(uint32_t, uint32_t, uint32_t);\n'
                 'void i76_hud_rect_pre(uint32_t);\n'
                 'float i76_coll_dt(void); float i76_coll_accept_dt(void);\n'
+                'uint32_t i76_display_render_w(void); uint32_t i76_display_render_h(void);\n'
+                'uint32_t i76_display_render_w_bits(void); uint32_t i76_display_render_h_bits(void);\n'
+                'uint32_t i76_display_render_wm1_bits(void); uint32_t i76_display_render_hm1_bits(void);\n'
                 'void i76_coll_pass_enter(void); void i76_coll_pass_leave(void);\n'
                 'int i76_coll_dup(void);\n'
                 'void i76_coll_shapes_pre(uint32_t); void i76_coll_shapes_post(int);\n\n'

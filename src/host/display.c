@@ -71,6 +71,17 @@ static int cur_index(void) {
     return idx;
 }
 
+uint32_t i76_display_render_w(void) {
+    return (uint32_t)g_modes[cur_index()].rw;
+}
+uint32_t i76_display_render_h(void) {
+    return (uint32_t)g_modes[cur_index()].rh;
+}
+uint32_t i76_display_render_w_bits(void) { return fbits((float)g_modes[cur_index()].rw); }
+uint32_t i76_display_render_h_bits(void) { return fbits((float)g_modes[cur_index()].rh); }
+uint32_t i76_display_render_wm1_bits(void) { return fbits((float)g_modes[cur_index()].rw - 1.0f); }
+uint32_t i76_display_render_hm1_bits(void) { return fbits((float)g_modes[cur_index()].rh - 1.0f); }
+
 static int pick_mode(int dw, int dh) {
     if (dw <= 0 || dh <= 0) return 5;
     double a = (double)dw / (double)dh;

@@ -2,7 +2,8 @@
  *
  * Rasterises the small Glide subset ZGLIDE emits (textured/coloured triangles,
  * bilinear or point sampling, chroma/alpha discard, Glide combine states and
- * the two alpha-blend modes used by I76) into 640x480 RGBA8 targets.
+ * the two alpha-blend modes used by I76) into RGBA8 targets sized to the
+ * selected render mode.
  */
 #include <math.h>
 #include <stdio.h>

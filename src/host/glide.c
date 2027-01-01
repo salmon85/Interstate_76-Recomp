@@ -2,9 +2,10 @@
  *
  * Backend-agnostic Glide 2.x layer.  ZGLIDE translates the game's renderer
  * commands into these calls; this shim decodes GrVertex/GrTexInfo, keeps the
- * Glide state, batches triangles, manages the 640x480 RGB565 LFB and asks an
- * IRenderBackend (OpenGL, Vulkan, Direct3D or software) to rasterise and
- * present frames.  The composed LFB is shown by the host's SDL presenter.
+ * Glide state, batches triangles, manages the RGB565 LFB sized to the selected
+ * render mode and asks an IRenderBackend (OpenGL, Vulkan, Direct3D or software)
+ * to rasterise and present frames.  The composed LFB is shown by the host's SDL
+ * presenter.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -152,6 +153,10 @@ static int g_be_valid, g_be_fallback;
 static int g_api_requested = 1;          /* 0 software, 1 opengl, 2 d3d, 3 vulkan */
 static int g_active_api = -1;
 void (*i76_glide_swap_hook)(void);
+extern uint32_t i76_display_render_w(void);
+extern uint32_t i76_display_render_h(void);
+static int g_be_w = GLIDE_W, g_be_h = GLIDE_H;
+static size_t g_lfb_cap, g_present_cap;
 
 static void switch_backend_live(int api);
 
@@ -176,31 +181,31 @@ static int init_backend_for(int api, char *err, size_t errlen) {
     g_be_fallback = 0;
     char e[256] = { 0 };
     if (api == 0) {
-        rc = glide_backend_soft_init(&g_be, GLIDE_W, GLIDE_H, err, errlen);
+        rc = glide_backend_soft_init(&g_be, g_width, g_height, err, errlen);
         g_active_api = 0;
     } else if (api == 2) {
 #ifdef _WIN32
-        rc = glide_backend_d3d_init(&g_be, GLIDE_W, GLIDE_H, e, sizeof e);
+        rc = glide_backend_d3d_init(&g_be, g_width, g_height, e, sizeof e);
         if (rc != 0) { fprintf(stderr, "[glide] direct3d backend unavailable: %s\n", e); }
         g_active_api = 2;
 #else
-        rc = glide_backend_soft_init(&g_be, GLIDE_W, GLIDE_H, e, sizeof e);
+        rc = glide_backend_soft_init(&g_be, g_width, g_height, e, sizeof e);
         g_active_api = 0;
         g_be_fallback = 1;
 #endif
     } else if (api == 3) {
-        rc = glide_backend_vk_init(&g_be, GLIDE_W, GLIDE_H, e, sizeof e);
+        rc = glide_backend_vk_init(&g_be, g_width, g_height, e, sizeof e);
         if (rc != 0) fprintf(stderr, "[glide] vulkan backend unavailable: %s\n", e);
         g_active_api = 3;
     } else {
-        rc = glide_backend_gl_init(&g_be, GLIDE_W, GLIDE_H, e, sizeof e);
+        rc = glide_backend_gl_init(&g_be, g_width, g_height, e, sizeof e);
         if (rc != 0) fprintf(stderr, "[glide] opengl backend unavailable: %s\n", e);
         g_active_api = 1;
     }
     if (rc != 0) {
         if (api != 0) {
             fprintf(stderr, "[glide] falling back to software backend\n");
-            rc = glide_backend_soft_init(&g_be, GLIDE_W, GLIDE_H, err, errlen);
+            rc = glide_backend_soft_init(&g_be, g_width, g_height, err, errlen);
             g_active_api = 0;
             g_be_fallback = 1;
         } else {
@@ -220,11 +225,11 @@ static void mark_all_textures_dirty(void);
 static void switch_backend_live(int api) {
     if (!g_be_valid) return;
     glide_flush_batch();
-    size_t bytes = (size_t)GLIDE_W * GLIDE_H * 2u;
+    size_t bytes = (size_t)g_width * g_height * 2u;
     uint16_t *save = (uint16_t *)malloc(bytes * 2u);
     if (save) {
-        g_be.read_target(&g_be, 0, save, GLIDE_W, GLIDE_H);
-        g_be.read_target(&g_be, 1, save + (size_t)GLIDE_W * GLIDE_H, GLIDE_W, GLIDE_H);
+        g_be.read_target(&g_be, 0, save, g_width, g_height);
+        g_be.read_target(&g_be, 1, save + (size_t)g_width * g_height, g_width, g_height);
     }
     g_be.shutdown(&g_be);
     memset(&g_be, 0, sizeof g_be);
@@ -237,8 +242,8 @@ static void switch_backend_live(int api) {
     }
     mark_all_textures_dirty();
     if (save) {
-        g_be.upload_target(&g_be, 0, save, GLIDE_W, GLIDE_H);
-        g_be.upload_target(&g_be, 1, save + (size_t)GLIDE_W * GLIDE_H, GLIDE_W, GLIDE_H);
+        g_be.upload_target(&g_be, 0, save, g_width, g_height);
+        g_be.upload_target(&g_be, 1, save + (size_t)g_width * g_height, g_width, g_height);
         free(save);
     }
     fprintf(stderr, "[glide] backend -> %s%s\n", g_be.name ? g_be.name : "?",
@@ -411,13 +416,20 @@ static void batch_add_triangle(const gr_vertex_t *a, const gr_vertex_t *b, const
 
 /* ---- LFB / frame capture -------------------------------------------------- */
 static int lfb_ensure(void) {
-    size_t need = (size_t)GLIDE_W * GLIDE_H * 2u;
-    if (!g_lfb) {
+    size_t need = (size_t)g_width * g_height * 2u;
+    if (need > g_lfb_cap) {
         g_lfb = (uint8_t *)hle_alloc((uint32_t)need);
         if (!g_lfb) return 0;
         g_lfb_va = hle_va(g_lfb);
+        g_lfb_cap = need;
     }
-    if (!g_present_px) g_present_px = (uint8_t *)calloc(need, 1);
+    if (need > g_present_cap) {
+        uint8_t *np = (uint8_t *)realloc(g_present_px, need);
+        if (!np) return 0;
+        g_present_px = np;
+        memset(g_present_px + g_present_cap, 0, need - g_present_cap);
+        g_present_cap = need;
+    }
     return g_lfb != NULL;
 }
 
@@ -557,19 +569,22 @@ static void grSstWinOpen_fn(void) {
     glide_flush_batch();
     state_defaults();
     g_open = 0;
-    g_width = GLIDE_W; g_height = GLIDE_H;
+    int rw = (int)i76_display_render_w(), rh = (int)i76_display_render_h();
+    if (rw < 320 || rw > 2048 || rh < 200 || rh > 2048) { rw = GLIDE_W; rh = GLIDE_H; }
+    g_width = rw; g_height = rh;
     g_has_presented = 0;
     g_target_synced[0] = g_target_synced[1] = 0;
     lfb_ensure();
-    if (!g_be_valid || g_active_api != g_api_requested) {
+    if (!g_be_valid || g_active_api != g_api_requested || g_be_w != g_width || g_be_h != g_height) {
         char err[256] = { 0 };
         if (init_backend_for(g_api_requested, err, sizeof err) != 0) {
             fprintf(stderr, "[glide] backend init failed: %s\n", err);
             RV(0, 7);
             return;
         }
+        g_be_w = g_width; g_be_h = g_height;
         mark_all_textures_dirty();
-        if (g_present_px) memset(g_present_px, 0, (size_t)GLIDE_W * GLIDE_H * 2);
+        if (g_present_px) memset(g_present_px, 0, (size_t)g_width * g_height * 2);
     }
     if (g_be_valid) {
         g_be.clear(&g_be, 0, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -647,10 +662,10 @@ static void grBufferSwap_fn(void) {
         g_target_synced[0] = old_back_synced;
         g_target_synced[1] = 0;
         if (!g_target_synced[0]) {
-            g_be.read_target(&g_be, 0, (uint16_t *)g_lfb, GLIDE_W, GLIDE_H);
+            g_be.read_target(&g_be, 0, (uint16_t *)g_lfb, g_width, g_height);
             g_target_synced[0] = 1;
         }
-        memcpy(g_present_px, g_lfb, (size_t)GLIDE_W * GLIDE_H * 2);
+        memcpy(g_present_px, g_lfb, (size_t)g_width * g_height * 2);
         g_present_seq++;
         g_has_presented = 1;
         g_stats.frames++; g_stats.swaps++;
@@ -930,7 +945,7 @@ static void grLfbLock_fn(void) {
     int target = (buffer == GR_BUFFER_FRONTBUFFER) ? 0 : 1;
     if (g_open && g_be_valid && g_lfb) {
         if (!g_target_synced[target]) {
-            g_be.read_target(&g_be, target, (uint16_t *)g_lfb, GLIDE_W, GLIDE_H);
+            g_be.read_target(&g_be, target, (uint16_t *)g_lfb, g_width, g_height);
             g_target_synced[target] = 1;
         }
     }
@@ -952,7 +967,7 @@ static void grLfbUnlock_fn(void) {
     (void)locktype;
     int target = (buffer == GR_BUFFER_FRONTBUFFER) ? 0 : 1;
     if (g_open && g_be_valid && g_lfb) {
-        g_be.upload_target(&g_be, target, (const uint16_t *)g_lfb, GLIDE_W, GLIDE_H);
+        g_be.upload_target(&g_be, target, (const uint16_t *)g_lfb, g_width, g_height);
         g_target_synced[target] = 1;
     }
     RV(1, 2);

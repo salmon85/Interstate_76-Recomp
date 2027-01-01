@@ -22,7 +22,7 @@ generated source either (the lifted C is written to the gitignored
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
 | CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
 | Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), BUILD AND REPAIR FORM, and Save/Load Bookmark screens (save writes `savegame.dir` / `save*.cmp`; load restores the saved inventory/salvage state), with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
-| 3D renderer | Default 3D path is the game's Glide renderer: lifted `ZGLIDE.DLL` on a host `glide2x` shim (Glide state, vertex/texture decode, batching, 640x480 RGB565 LFB composition with 2D HUD/menus/FMVs) with OpenGL/GLES, Vulkan, build-gated Direct3D (Windows) and CPU software backends. The Graphics API setting selects the backend and falls back to software when unavailable |
+| 3D renderer | Default 3D path is the game's Glide renderer: lifted `ZGLIDE.DLL` on a host `glide2x` shim (Glide state, vertex/texture decode, batching, RGB565 LFB composition at the selected render size with 2D HUD/menus/FMVs) with OpenGL/GLES, Vulkan, build-gated Direct3D (Windows) and CPU software backends. The Graphics API setting selects the backend and falls back to software when unavailable |
 | 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at the selected display mode (up to 1920x1080 / 1920x1200), and vanilla controls respond (numeric keypad arrows drive, dedicated arrows glance/look, Space or left mouse fires, WASD keeps its stock bindings) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md`. The simulation runs on a fixed 24 Hz physics step with render interpolation (including scripted/cutscene cameras) and 20 Hz AI/effect parity, so 30/60/120/165 FPS settings keep the same physics and AI timing as stock 20 FPS; failing a mission and choosing Resume restarts it cleanly, the B weapon-zoom/binocular mask also works in the widescreen modes without the near ground flickering away to sky, and pressing C plays the CB poetry routine with the hand-with-radio sprite raised in both the 3D cockpit and the 2D dash. The in-game Options Menu (Esc) draws its labels/prices, and guest x87 rounding-mode sync removes the horizontal span seams in the 3D view |
 | Campaign, missions | Full 17-trip campaign works end-to-end — TRIP -> NEW TRIP plays T01; mission success returns to post-mission salvage (with the Save Bookmark reminder modal after later trips), opens the BUILD AND REPAIR FORM, and DONE starts the next trip mission (T02 ... T17). The special T12 -> T13 "YOU ARE UNCONSCIOUS" transition is fixed, the T16 CHOOSE YOUR VEHICLE screen starts T17, and finishing T17 rolls the ending credits. Save Bookmark and Load Bookmark work (writes/reads `savegame.dir` + `saveNNN.cmp`). Natural MELEE -> AUTO MELEE -> SCENARIO/INSTANT MELEE opens the entry form (f20=4); the f20=5 promotion is the multiplayer/comm path, not yet verified; see `docs/NOTES.md` |
 
@@ -63,10 +63,12 @@ FAR, all texture/cloud options on, Terrain/Object/Shadow detail HIGH, Rear
 Mirror HIGH). To test a first-start mode without changing the desktop, set
 `I76_RES=1`..`7` (mode index) with `I76PLYR.DEF` absent.
 
-The game's software rasteriser caps its render surface at 2048x1024, so the
-1920x1080 mode renders at 1824x1024 and 1920x1200 renders at 1632x1020; the
-game's own 8bpp stretch blit fills the display surface. Widescreen modes use
-a Hor+ field of view, and the HUD is scaled and centred.
+The render surface is capped at 2048x1024, so the 1920x1080 mode renders at
+1824x1024 and 1920x1200 renders at 1632x1020; the software path's own 8bpp
+stretch blit (and the Glide path's host presenter) fills the display surface.
+The default Glide renderer follows the selected mode for 3D, HUD and overlay
+output on every backend. Widescreen modes use a Hor+ field of view, and the
+HUD is scaled and centred.
 
 ## Known issues
 
@@ -76,9 +78,9 @@ a Hor+ field of view, and the HUD is scaled and centred.
 - MULTI MELEE / the entry form's f20=5 network-session start is not yet
   supported (single-player TRAINING, NEW TRIP and AUTO MELEE work via f20=2
   and f20=4).
-- The 8bpp software rasteriser path caps rendering at 2048x1024 on the two
-  largest modes; the Glide path renders into 640x480 targets scaled by the
-  presenter. 4K and ultrawide resolutions are not offered.
+- The 2048x1024 render-surface cap limits the two largest modes to 1824x1024
+  (1920x1080) and 1632x1020 (1920x1200) render sizes. 4K and ultrawide
+  resolutions are not offered.
 
 ## Outside CD-ROM drives
 

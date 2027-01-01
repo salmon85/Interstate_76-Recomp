@@ -1249,8 +1249,10 @@ packs a span into one dword (11-bit x, 11-bit length, 10-bit y); the two
 largest display modes render at the largest 8-pixel-aligned size inside that
 cap and the game's own 8bpp stretch blit fills the display surface.
 
-Two generated-code fixups in `run_lift.py` `i76_fixups()` make the new modes
-selectable:
+Generated-code fixups in `run_lift.py` `i76_fixups()` make the new modes
+selectable (including on the default Glide renderer path, whose `sub_00433DF0`
+cleared the resolution table and hardcoded 640x480; see "Resolution modes on
+the Glide renderer" below):
 
 - `sub_00475350` (the `EnumDisplayModes` callback) rejects sizes above
   1024x768 (`0x400`/`0x300`) and requires the render size to equal the display
@@ -1633,7 +1635,8 @@ the 786432 px x/y bias, decodes the 20-byte `GrTexInfo`, maintains the Glide
 state (combine, alpha combine, blend, chroma, fog, clamp/filter, render
 buffer), converts `ARGB_1555`/`RGB_565`/`ARGB_4444`/`P_8` textures and caches
 them by TMU address. Triangles are batched by state and drawn into two
-offscreen 640x480 RGBA targets through a small `glide_backend_t` interface:
+offscreen RGBA targets sized to the selected render mode through a small
+`glide_backend_t` interface:
 
 - `glide_gl.c`: headless EGL/GLES2 backend (FBO targets, GLSL combine/blend
   shader, RGBA-to-RGB565 readback) as the OpenGL baseline.
@@ -1696,3 +1699,47 @@ in `sub_01C02B40`. Two `i76_fixups` changes in `run_lift.py` repair the path:
 Verified T03 save-load rendering on OpenGL, Vulkan and the software Glide
 backend: the textured light pool reaches ahead of the car as in the software
 renderer, with the 2D HUD overlay intact and save files unchanged.
+
+### Resolution modes on the Glide renderer
+
+Once `-glide` became the default 3D path, the shell Graphic Detail resolution
+row stopped changing from `640X480`.  The Glide renderer initialization
+(`sub_00433DF0`, reached via `sub_00476000` -> `sub_004314C0(1)` ->
+`sub_00433DF0` -> `sub_00434100`) cleared the EXE resolution-table flags at
+`0x4F9E08` entries 1..8 (`0x00433F80`) and re-enabled only the entry matching
+its hardcoded 640x480 size (`0x00433F90` scan).  The shell resolution click
+handler (`sub_01011F20`) cycles indices 1..7 while skipping entries whose
+`+0x00` availability flag is zero, so it only ever saw index 5.
+
+The Glide wrapper also hardcoded 640x480 in several places: `sub_00433DF0`
+stored 640/480 into the render context (`[ebx]`, `[ebx+4]` packed height, and
+the `[ebx+0x6C/0x70]` / `[ebx+0xCC/0xD0]` rects), `sub_00434100` wrote
+`0x608400/0x608404` and the ZGLIDE device rect as `0x280`/`0x1E0` and
+`0x27F`/`0x1DF`, and `sub_00434340` built its surface rect from the same
+constants.  Separately, the per-frame frame-border draw `sub_0042CD90` drew
+1px dark strips along x=639 and y=479 at fixed 640x480 coordinates, leaving
+an L-shaped seam in the middle of every widescreen Glide frame.
+
+Fix:
+
+- `src/host/display.c` exposes the selected mode's render dimensions via
+  `i76_display_render_w()`/`i76_display_render_h()` (and float-bit helpers
+  for `sub_0042CD90`).
+- `run_lift.py` `i76_fixups()` patches `sub_00433DF0` to use the selected
+  render size and mark every resolution entry available, `sub_00434100` and
+  `sub_00434340` to build the surface/device rects at the selected size, and
+  `sub_0042CD90` to place its border strips at the selected render edges.
+- `src/host/glide.c` sizes its RGB565 LFB/present buffers and targets from the
+  selected render size; `grSstWinOpen` reinitializes the backend when the
+  render size changes, and `grLfbLock`/`grLfbUnlock`/`grBufferSwap` use the
+  current dimensions, so Vulkan, OpenGL and the CPU software backend all
+  render at the selected size.
+
+Verified: the shell Graphic Detail resolution row cycles all seven labels
+(`1280X720 -> 1280X800 -> 1920X1080 -> 1920X1200 -> 1024X768 -> 1600X900 ->
+640X480`) and Done persists the index in `I76PLYR.DEF` (`+0x40`); all seven
+modes render on the Glide path at their expected render sizes (1824x1024,
+1632x1020, 1024x768, 1600x900, 640x480, 1280x720, 1280x800) with no 640x480
+seam; TRAINING HUD/mirror render correctly at 1280x720, 1824x1024 and
+1632x1020, and T03 headlights/2D overlay work at 1280x720 on Vulkan, OpenGL
+and the CPU software backend.  Save files were verified unchanged.

@@ -1,8 +1,9 @@
 /* glide_backend.h - backend-neutral Glide draw interface.
  *
  * glide.c owns the Glide 2.x state machine, decodes guest vertices/textures
- * and composes the 640x480 RGB565 LFB.  A render backend only draws textured,
- * alpha-blended triangles into two offscreen 640x480 RGBA targets, converts
+ * and composes the RGB565 LFB at the selected render size.  A render backend
+ * only draws textured, alpha-blended triangles into two offscreen RGBA targets,
+ * converts
  * them to/from RGB565, and provides textures.
  */
 #pragma once
