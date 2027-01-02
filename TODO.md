@@ -67,3 +67,5 @@
 - [x] Fix MCI track table: answer per-track `MCI_STATUS_POSITION` (`MCI_TRACK`) with each track's TMSF start so the game's TOC builder gets real track starts; report `MCI_MODE_PAUSE` and fix stop/pause/resume state
 - [x] Add GOG MP3 music playback from `game/music/2..17.mp3` with minimp3 and disc-order remap (`3->16`, `15->17`, `16->15`, `17->3`), keeping BIN/CUE CDDA fallback and source-override env vars
 - [x] Verify menu/T01/T02 music (PCM bit-match for GOG and CDDA), T02 track-3 remap, pause/resume continuity, and Esc pause menu; restore user saves/config and document in README/docs
+- [x] Fix in-game pause/options mouse alignment on 16bpp Glide modes: feed display-mode coordinates to the game (its form hit-test scales display->render) instead of the render-sized LFB coordinates
+- [x] Verify Graphic Detail/options click opens from visible cell coords at 1920x1080 and real-window pause/options clicks work; restore user saves/config

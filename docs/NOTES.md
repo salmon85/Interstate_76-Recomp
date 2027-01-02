@@ -1938,6 +1938,48 @@ draws keep their chroma cutout.  Verified in TRAINING and a loaded mission at
 HUD instruments, the A-pillar and gauges are unchanged, and the pause menu
 still renders.
 
+### In-game pause/options mouse alignment on 16bpp Glide modes
+
+The in-game Esc pause menu and its Play Options / Graphic Detail / Audio
+Control pages are EXE UI forms (`0x654A20`, rows at `0x4FC7B0`) drawn at 1:1
+form pixels centered in the active render rect (`0x5DCEDC..0x5DCEE8`), which
+in Glide mode is the render size (1824x1024 for mode 1, 1632x1020 for mode 2).
+Their hit-testing entry `sub_004972D0` receives the WndProc mouse `lParam` and,
+because `-glide` leaves both `[0x4F9F20]` and `[0x504BF8]` non-zero, scales
+the coordinates from display-mode space to render space using the resolution
+table (`x * renderW / displayW`, `y * renderH / displayH` at
+`0x00497320..0x0049736A`). That is correct for a real DirectDraw game, whose
+mouse messages arrive in display-mode coordinates.
+
+In the old 8bpp DirectDraw path, `hle_dd_frame` is the display-sized primary
+surface, so win32hle's `screen.c` `to_game` already mapped the window mouse to
+display coordinates. With the 16bpp Glide path, `i76_glide_get_frame` returns
+the render-sized RGB565 LFB; `screen.c` mapped the window mouse to those
+render pixels and the game then scaled them a second time by
+render/display (~0.95 on 1920x1080, ~0.85 on 1920x1200). Modes where display
+and render sizes match (640x480, 1024x768, 1600x900, 1280x720, 1280x800) had a
+ratio of 1 and were unaffected. At 1920x1080, clicking the visible
+"Graphic Detail" row at render (850,462) was treated as (~807,438), activating
+the row above ("Play Options").
+
+Fix: `tools/patch_screen.py` detects when `present()` got its frame from
+`i76_glide_get_frame` and then calls the new `i76_mouse_display_size()` in
+`src/host/display.c`, which sets the presenter's mouse coordinate space
+(`g_src_w/g_src_h`, also used by `to_game` and the inverse `SetCursorPos`
+warp) from the game's active resolution index (`[0x5DD360]` in the EXE's
+resolution table: mode 1 = 1920x1080, mode 2 = 1920x1200, etc.). Presentation
+and aspect scaling still use the local Glide render dimensions, and
+DirectDraw/GDI frames are unchanged.
+
+Verified at 1920x1080 (render 1824x1024): clicking the visible Graphic Detail
+table cell in a scripted T01 run with raw render coords (850,462) opened Play
+Options before the fix; after the fix the corresponding display-mode click
+(895,487) opens the Graphic Detail form (screenshot checked), and the real
+SDL-window mouse clicks on the pause menu/options work. For scripted
+`I76_AUTO` clicks in modes where display != render, pass display-mode
+coordinates (e.g. 895,487 for render 850,462 at 1920x1080). User saves/config
+were restored and hash-checked afterwards.
+
 ## In-game music: GOG MP3s, BIN/CUE CDDA and the MCI track table
 
 The host's MCI CD-audio device never played anything before this fix. The

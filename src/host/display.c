@@ -82,6 +82,19 @@ uint32_t i76_display_render_h_bits(void) { return fbits((float)g_modes[cur_index
 uint32_t i76_display_render_wm1_bits(void) { return fbits((float)g_modes[cur_index()].rw - 1.0f); }
 uint32_t i76_display_render_hm1_bits(void) { return fbits((float)g_modes[cur_index()].rh - 1.0f); }
 
+/* Mouse messages reach the game in display-mode coordinates; its form
+ * hit-testing (sub_004972D0) scales them by render/display from the
+ * resolution table.  The Glide 16bpp frame is the render-sized LFB, so the
+ * SDL presenter must keep mouse coordinates in display space instead of
+ * mapping them to the render picture size.  Use the game's active resolution
+ * index (0x5DD360) so this exactly matches its own scaling factors. */
+void i76_mouse_display_size(int *w, int *h) {
+    int idx = (int)MEM32(0x5DD360);
+    if (idx < 1 || idx > 7) idx = cur_index();
+    if (w) *w = g_modes[idx].w;
+    if (h) *h = g_modes[idx].h;
+}
+
 static int pick_mode(int dw, int dh) {
     if (dw <= 0 || dh <= 0) return 5;
     double a = (double)dw / (double)dh;

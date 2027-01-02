@@ -5,7 +5,9 @@
 * adds a selectable presentation API (software/opengl/direct3d/vulkan) that
   can be switched live from the Graphic Detail menu, without vsync so the
   game's own FPS limit controls pacing;
-* replaces the flip pacer with the selectable FPS limit.
+* replaces the flip pacer with the selectable FPS limit;
+* keeps Glide-frame mouse coordinates in display-mode space (the game scales
+  them by render/display itself) so pause/options form clicks align.
 
     python3 tools/patch_screen.py <pcrecomp>/runtime/win32hle/screen.c out.c
 """
@@ -138,7 +140,9 @@ PRESENT_OLD = """static void present(int flip) {
     int w, h, pitch, bpp;
     unsigned seq;
     pal = NULL;
-    if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq) && !hle_gdi_window_frame(&px, &w, &h, &pitch, &bpp, &seq)) return;"""
+    if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq) && !hle_gdi_window_frame(&px, &w, &h, &pitch, &bpp, &seq)) return;
+    uint32_t now = hle_ticks_ms();
+    g_src_w = w, g_src_h = h;"""
 
 PRESENT_NEW = """extern int i76_glide_get_frame(const uint8_t **px, int *w, int *h, int *pitch, int *bpp, unsigned *seq);
 static void present(int flip) {
@@ -147,7 +151,14 @@ static void present(int flip) {
     int w, h, pitch, bpp;
     unsigned seq;
     pal = NULL;
-    if (!i76_glide_get_frame(&px, &w, &h, &pitch, &bpp, &seq) && !hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq) && !hle_gdi_window_frame(&px, &w, &h, &pitch, &bpp, &seq)) return;"""
+    int i76_gl = i76_glide_get_frame(&px, &w, &h, &pitch, &bpp, &seq);
+    if (!i76_gl && !hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq) && !hle_gdi_window_frame(&px, &w, &h, &pitch, &bpp, &seq)) return;
+    uint32_t now = hle_ticks_ms();
+    g_src_w = w, g_src_h = h;
+    if (i76_gl) {   /* I76 forms scale mouse input from the display mode to the Glide render size */
+        extern void i76_mouse_display_size(int *, int *);
+        i76_mouse_display_size(&g_src_w, &g_src_h);
+    }"""
 
 OPEN_OLD = """#ifdef __EMSCRIPTEN__
     /* In a browser the game runs on a worker thread and the canvas belongs
