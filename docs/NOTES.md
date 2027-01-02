@@ -1572,8 +1572,17 @@ Pressing B enters the binocular/weapon zoom view. Its mask builder
 missing. The widescreen mode table replaced the stock 1600x1200 / 1280x1024
 indices (whose `bmask160.msk` / `bmask128.msk` are not in the GOG archive),
 so B crashed on 1920x1080 and 1920x1200. `patch_resolution_table` now points
-all replaced widescreen indices at the shipped `bmask800.msk`; the mask
-builder scales it to the active display size.
+all replaced widescreen indices at the shipped `bmask800.msk`. The mask
+builder (`sub_004621E0`) decodes the mask RLE directly into a render-size
+buffer and draws row spans into the 16bpp render surface, so it must be
+built at the render size, not the display size. `run_lift.py` patches the
+builder to use `i76_display_render_w()/h()` and calls the new
+`i76_zoom_mask_rle()` (`src/host/display.c`), which scales the 800x600
+`bmask800.msk` RLE to the active render size. Drawing display-sized spans
+into the smaller widescreen render surface (1824x1024 vs 1920x1080, or
+1632x1020 vs 1920x1200) sheared every row into a glitched black/striped band
+at the top of the screen; the scaled render-size mask fixes it at 1920x1080,
+1920x1200 and 640x480.
 
 With the mask lookup fixed, B zoom in T01 still crashed in the terrain
 renderer (`sub_00491A30`, corrupt leaf-list pointer) or in file lookup: the
@@ -2040,3 +2049,57 @@ Verified:
   `reconfig.spc`, `save002.cmp`, `savegame.dir`) were restored from the
   snapshot and hash-checked after testing. `game/music/` holds the base GOG
   installer's `2..17.mp3` files for the default GOG path.
+
+## Built-in game-data importer
+
+`src/host/importer.c` (wired into `src/host/main.c` before module loading)
+imports the user's own game data into the per-user config directory:
+
+- Linux: `$XDG_CONFIG_HOME/i76-recomp/game`, or
+  `~/.config/i76-recomp/game` when `XDG_CONFIG_HOME` is unset.
+- Windows: `%APPDATA%/i76-recomp/game` (falling back to
+  `%USERPROFILE%/i76-recomp/game`).
+
+When no data is present, the host auto-detects either source set in the
+current directory, the executable directory, or their `Disc Images`/`discs`
+subfolders (override with `--source DIR`):
+
+- the three retail images: `I76_CD1.ISO` (ISO9660), `I76_CD2.BIN` with
+  `I76_CD2.CUE` (MODE1/2352 track 1 data plus 16 audio tracks), and
+  `Nitro_Pack_for_Interstate76.bin` with its `.cue` (MODE1/2352 track 1
+  `UPGRADE/` overlay plus audio). CD1 base files are overlaid with Nitro's
+  `UPGRADE/`, CD2 supplies `CUTSCENE/` and `MISSIONS/`, and the CDDA audio
+  tracks are encoded to MP3 with the bundled fixed-point shine encoder into
+  `music/` (CD2 track -> GOG filename remap `3->16`, `15->17`, `16->15`,
+  `17->3`) and `nitro_music/` for the Nitro disc.
+- the two GOG Inno Setup installers
+  (`setup_interstate76_2.1.0.17.exe` and
+  `setup_interstate76_nitro_pack_2.1.0.17.exe`): an in-process Inno Setup
+  5.5.0 (unicode) reader walks the PE loader header resource, decompresses
+  the LZMA1 header blocks (CRC32-chunked), parses the 5.5.0 headers and data
+  entries, decodes LZMA2 chunks, reverses Inno's CALL/JMP executable filter,
+  and writes the base `app/` files (movies renamed `smk/` -> `CUTSCENE/`) plus
+  the Nitro installer's `zglide.dll` (matching the lifted ZGLIDE build; GOG's
+  base installer ships an older ZGLIDE). Case-variant overlays overwrite the
+  existing file.
+
+If neither set is complete, the importer prints what is missing and prompts
+for a folder or file path on stdin. `--data-dir DIR` overrides the config
+root, `--import` forces a re-import, and `--game DIR` / existing test setups
+bypass the importer. Nothing from the game is shipped in the repository or
+release artifacts. Verified both import paths into clean config directories:
+the built files/hashes match the source installers/discs, CD2 MP3 durations
+match the disc tracks, the main menu and T01 mission render (at 640x480 and
+widescreen modes), and MCI plays the imported music.
+
+## Windows cross-build and Linux AppImage
+
+`CMakeLists.txt` supports a mingw-w64 `x86_64-w64-mingw32` cross-build with
+SDL2/SDL2_ttf mingw development packages (`-DSDL2_MINGW_DIR=...` and
+`-DSDL2_TTF_MINGW_DIR=...`) and pcrecomp's `runtime/win32hle/win` POSIX
+shim; the Windows executable links SDL2, SDL2_ttf, D3D11 and D3DCompiler
+and is packaged with `SDL2.dll`, `SDL2_ttf.dll` and `libwinpthread-1.dll`.
+The Linux release is packaged as an AppImage with SDL2, SDL2_ttf,
+FreeType/HarfBuzz and their dependencies. The Windows build's built-in
+importer, module loading and T01 mission rendering (software Glide backend)
+were exercised under Wine; the AppImage was verified headless.

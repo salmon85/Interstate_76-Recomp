@@ -21,12 +21,15 @@
 #include "win32hle.h"
 #include "host.h"
 #include "i76.h"
+#include "importer.h"
 #include "glide.h"
 #include <pthread.h>
 static volatile int g_watch_armed;
 static void *g_watch_page;
+#ifndef _WIN32
 #include <ucontext.h>
 #include <execinfo.h>
+#endif
 
 int i76_headless, i76_frames;
 const char *i76_shot;
@@ -34,7 +37,8 @@ static char g_orig_cwd[PATH_MAX];
 static const char *abs_path(const char *s) {
     static char bufs[8][PATH_MAX]; static int k;
     char *b = bufs[k++ & 7];
-    if (s[0] == '/' || !g_orig_cwd[0]) snprintf(b, PATH_MAX, "%s", s);
+    int abs = s[0] == '/' || (s[0] && s[1] == ':');
+    if (abs || !g_orig_cwd[0]) snprintf(b, PATH_MAX, "%s", s);
     else snprintf(b, PATH_MAX, "%s/%s", g_orig_cwd, s);
     return b;
 }
@@ -604,7 +608,9 @@ static void *watchdog_thread(void *arg) {
             fprintf(stderr, "\n");
         }
     }
+#ifndef _WIN32
     if (g_main_thread) { pthread_kill(g_main_thread, SIGUSR1); usleep(300000); }
+#endif
     hle_exit(4);
     return NULL;
 }
@@ -627,6 +633,7 @@ static void report(const char *why) {
     fprintf(stderr, "\n");
 }
 
+#ifndef _WIN32
 static void on_fault(int sig, siginfo_t *si, void *uc) {
     static volatile int once;
     if (g_watch_armed && (char *)si->si_addr >= (char *)g_watch_page && (char *)si->si_addr < (char *)g_watch_page + 4096) {
@@ -662,11 +669,17 @@ static void on_fault(int sig, siginfo_t *si, void *uc) {
     report(why);
     _exit(3);
 }
+#endif
 
 static void usage(void) {
     printf("usage: i76 [--game DIR] --run [--headless] [--verbose] [--trace] [--watchdog S]\n"
-           "           [--fullscreen] [--mute] [--frames N] [--shot FILE.bmp] [--] [GUEST ARGS...]\n"
-           "  --game DIR    the game folder (default: game)\n"
+           "           [--fullscreen] [--mute] [--frames N] [--shot FILE.bmp]\n"
+           "           [--data-dir DIR] [--source DIR] [--import] [--] [GUEST ARGS...]\n"
+           "  --game DIR    the game folder (bypasses the config-dir importer)\n"
+           "  --data-dir DIR  config root for imported data (default: ~/.config/i76-recomp\n"
+           "                  on Linux, %%APPDATA%%/i76-recomp on Windows)\n"
+           "  --source DIR  folder to search for the discs or GOG installers\n"
+           "  --import      force re-import even when game data is already present\n"
            "  --run         run the game (I76.EXE) -- without it the host only loads the modules\n"
            "  --headless    no window, no sound device\n"
            "  --verbose     each module and stub as it is bound\n"
@@ -676,14 +689,18 @@ static void usage(void) {
 static int i76_cursor_visible(void) { return hle_cursor_shown(); }
 
 int main(int argc, char **argv) {
-    const char *game = "game";
+    const char *game = NULL, *data_dir = NULL, *source_dir = NULL;
+    int game_given = 0, force_import = 0;
     int run = 0, fullscreen = 0, watchdog = 0, mute = 0, guest_only = 0;
     static char guest_cmdline[8192] = "\"C:\\I76.EXE\"";
     size_t guest_len = strlen(guest_cmdline);
     setvbuf(stderr, NULL, _IONBF, 0);
     for (int i = 1; i < argc; i++) {
         if (!guest_only && !strcmp(argv[i], "--")) { guest_only = 1; continue; }
-        if (!guest_only && !strcmp(argv[i], "--game") && i + 1 < argc) game = argv[++i];
+        if (!guest_only && !strcmp(argv[i], "--game") && i + 1 < argc) { game = argv[++i]; game_given = 1; }
+        else if (!guest_only && !strcmp(argv[i], "--data-dir") && i + 1 < argc) data_dir = argv[++i];
+        else if (!guest_only && !strcmp(argv[i], "--source") && i + 1 < argc) source_dir = argv[++i];
+        else if (!guest_only && !strcmp(argv[i], "--import")) force_import = 1;
         else if (!guest_only && !strcmp(argv[i], "--run")) run = 1;
         else if (!guest_only && !strcmp(argv[i], "--headless")) i76_headless = 1;
         else if (!guest_only && !strcmp(argv[i], "--fullscreen")) fullscreen = 1;
@@ -695,7 +712,7 @@ int main(int argc, char **argv) {
         else if (!guest_only && !strcmp(argv[i], "--shot") && i + 1 < argc) {
             static char path[PATH_MAX];
             const char *s = argv[++i];
-            if (s[0] != '/') { char cwd[PATH_MAX]; snprintf(path, sizeof path, "%s/%s", getcwd(cwd, sizeof cwd) ? cwd : ".", s); }
+            if (s[0] != '/' && !(s[0] && s[1] == ':')) { char cwd[PATH_MAX]; snprintf(path, sizeof path, "%s/%s", getcwd(cwd, sizeof cwd) ? cwd : ".", s); }
             else snprintf(path, sizeof path, "%s", s);
             i76_shot = path;
         }
@@ -730,10 +747,31 @@ int main(int argc, char **argv) {
             guest_len += 7;
         }
     }
+    if (!game_given) {
+        static char cfg_game[PATH_MAX];
+        char cfg_root[PATH_MAX];
+        if (!data_dir || !*data_dir) data_dir = getenv("I76_DATA_DIR");
+        if (!source_dir || !*source_dir) source_dir = getenv("I76_SOURCE_DIR");
+        if (data_dir && *data_dir) snprintf(cfg_root, sizeof cfg_root, "%s", data_dir);
+        else if (i76_config_root(cfg_root, sizeof cfg_root) != 0) {
+            fprintf(stderr, "cannot determine config directory\n");
+            return 1;
+        }
+        if (snprintf(cfg_game, sizeof cfg_game, "%s/game", cfg_root) >= (int)sizeof cfg_game) {
+            fprintf(stderr, "config path is too long\n");
+            return 1;
+        }
+        if (force_import || !i76_game_data_ok(cfg_game)) {
+            if (i76_import_game_data(cfg_game, source_dir && *source_dir ? source_dir : NULL, 1) != 0)
+                return 1;
+        }
+        game = cfg_game;
+    }
     char full[PATH_MAX];
     if (!getcwd(g_orig_cwd, sizeof g_orig_cwd)) g_orig_cwd[0] = 0;
     if (!realpath(game, full)) { fprintf(stderr, "no game folder at %s\n", game); return 1; }
 
+#ifndef _WIN32
     {   /* faults report on their own stack */
         static uint8_t alt[1 << 16];
         stack_t ss = { .ss_sp = alt, .ss_size = sizeof alt };
@@ -745,7 +783,12 @@ int main(int argc, char **argv) {
         int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGUSR1 };
         for (int i = 0; i < 5; i++) sigaction(sigs[i], &sa, NULL);
     }
+#endif
+#ifdef _WIN32
+    if (i76_headless) _putenv_s("SDL_AUDIODRIVER", "dummy");
+#else
     if (i76_headless) setenv("SDL_AUDIODRIVER", "dummy", 1);
+#endif
     if (mute) hle_dsound_set_master(0.0f);
 
     win32hle_register(i76_shims);

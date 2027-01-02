@@ -69,3 +69,8 @@
 - [x] Verify menu/T01/T02 music (PCM bit-match for GOG and CDDA), T02 track-3 remap, pause/resume continuity, and Esc pause menu; restore user saves/config and document in README/docs
 - [x] Fix in-game pause/options mouse alignment on 16bpp Glide modes: feed display-mode coordinates to the game (its form hit-test scales display->render) instead of the render-sized LFB coordinates
 - [x] Verify Graphic Detail/options click opens from visible cell coords at 1920x1080 and real-window pause/options clicks work; restore user saves/config
+- [x] Fix B weapon-zoom mask top glitch/black band on widescreen Glide: scale bmask800 RLE to the render size and build the mask at render dimensions (`i76_zoom_mask_rle`, `display.c`); verified 1920x1080, 1920x1200 and 640x480
+- [x] Implement built-in game-data importer in the executable: CD1/CD2/Nitro disc images (ISO9660 + MODE1/2352 + CUE CDDA -> MP3 via shine) or the two GOG Inno Setup 5.5.0 installers (LZMA1/LZMA2 + exe filter), storing in `~/.config/i76-recomp/game` / `%APPDATA%/i76-recomp/game`, with missing-file prompts and `--source`/`--data-dir`/`--import`
+- [x] Verify importer from disc and GOG sources into clean config dirs (files/hashes, CDDA MP3 durations, main menu + T01 mission, music playback), plus interactive prompt path
+- [x] Cross-compile 64-bit Windows exe (mingw-w64, SDL2/SDL2_ttf, D3D11) and build Linux AppImage with bundled SDL2/SDL2_ttf/FreeType/HarfBuzz
+- [x] Verify Windows exe module loading, importer and T01 rendering under Wine; verify AppImage headless launch; replace existing `another.sat` atomically on Windows in `CopyFileA`

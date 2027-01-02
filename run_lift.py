@@ -574,6 +574,20 @@ def i76_fixups(body):
         body = body.replace(
             '    PUSH32(esp, 0x27Fu); /* 0x004343A4: push 0x27f */',
             '    PUSH32(esp, i76_display_render_w() - 1u); /* rect right */')
+    if 'RECOMP_ENTER(0x004621E0u)' in body:
+        # The zoom (binocular) mask is drawn into the active 16bpp render
+        # surface.  Build it at the render size, not the display size: in
+        # widescreen modes the render surface is smaller than the display
+        # (e.g. 1824x1024 vs 1920x1080), and display-sized mask spans drawn
+        # into the render-sized LFB shear each row into the glitched top band.
+        body = body.replace(
+            '    ebx = MEM32(RECOMP_INDEX(eax) + 0x4F9E14); /* 0x0046226D: mov ebx, dword ptr [eax + 0x4f9e14] */\n'
+            '    ebp = MEM32(RECOMP_INDEX(eax) + 0x4F9E18); /* 0x00462273: mov ebp, dword ptr [eax + 0x4f9e18] */',
+            '    ebx = i76_display_render_w(); /* I76: mask width = render width */\n'
+            '    ebp = i76_display_render_h(); /* I76: mask height = render height */')
+        body = body.replace(
+            '    MEM32(esp + 0x10) = eax; /* 0x0046228D: mov dword ptr [esp + 0x10], eax */',
+            '    MEM32(esp + 0x10) = i76_zoom_mask_rle(eax); /* I76: scale mask to render size */')
     if 'RECOMP_ENTER(0x0042CD90u)' in body:
         # Frame border strips were positioned at the stock 640x480 edges; move
         # them to the selected render size so widescreen modes have no seam.
@@ -928,6 +942,7 @@ def main():
                 'uint32_t i76_display_render_w(void); uint32_t i76_display_render_h(void);\n'
                 'uint32_t i76_display_render_w_bits(void); uint32_t i76_display_render_h_bits(void);\n'
                 'uint32_t i76_display_render_wm1_bits(void); uint32_t i76_display_render_hm1_bits(void);\n'
+                'uint32_t i76_zoom_mask_rle(uint32_t);\n'
                 'void i76_coll_pass_enter(void); void i76_coll_pass_leave(void);\n'
                 'int i76_coll_dup(void);\n'
                 'void i76_coll_shapes_pre(uint32_t); void i76_coll_shapes_post(int);\n\n'

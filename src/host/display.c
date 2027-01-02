@@ -88,6 +88,67 @@ uint32_t i76_display_render_hm1_bits(void) { return fbits((float)g_modes[cur_ind
  * SDL presenter must keep mouse coordinates in display space instead of
  * mapping them to the render picture size.  Use the game's active resolution
  * index (0x5DD360) so this exactly matches its own scaling factors. */
+/* The zoom/binocular mask builder (sub_004621E0) decodes a linear 16-bit
+ * RLE mask (bit15 = black run, low15 = pixel count) directly into a
+ * render-size buffer, so the RLE must cover the active render surface
+ * exactly.  Stock modes use masks matching their own resolution; the
+ * widescreen modes all point at bmask800.msk (800x600), so scale that mask
+ * to the active render size here.  Non-widescreen modes return the loaded
+ * file unchanged. */
+uint32_t i76_zoom_mask_rle(uint32_t orig) {
+    int idx = (int)MEM32(0x5DD360);
+    int sw = 0, sh = 0;
+    switch (idx) {
+    case 1: case 2: case 4: case 6: case 7: sw = 800; sh = 600; break;
+    case 3: sw = 1024; sh = 768; break;
+    case 5: sw = 640; sh = 480; break;
+    default: return orig;
+    }
+    if (!orig) return orig;
+    int W = (int)i76_display_render_w(), H = (int)i76_display_render_h();
+    if (W == sw && H == sh) return orig;
+    static uint16_t *rle_buf;
+    static uint32_t rle_w, rle_h;
+    uint8_t *src = (uint8_t *)malloc((size_t)sw * (size_t)sh);
+    if (!src) return orig;
+    memset(src, 0, (size_t)sw * (size_t)sh);
+    const uint16_t *w = (const uint16_t *)hle_ptr(orig);
+    size_t total = (size_t)sw * (size_t)sh, pos = 0;
+    while (pos < total) {
+        uint16_t v = *w++;
+        if (!v) break;
+        size_t n = v & 0x7fffu;
+        if (!n) break;
+        if (n > total - pos) n = total - pos;
+        if (v & 0x8000) memset(src + pos, 1, n);
+        pos += n;
+    }
+    if (!rle_buf || rle_w != (uint32_t)W || rle_h != (uint32_t)H) {
+        if (rle_buf) hle_free(rle_buf);
+        size_t cap = (size_t)W * (size_t)H + 2u;
+        rle_buf = (uint16_t *)hle_alloc((uint32_t)(cap * sizeof(uint16_t)));
+        if (!rle_buf) { free(src); return orig; }
+        rle_w = (uint32_t)W; rle_h = (uint32_t)H;
+    }
+    uint16_t *out = rle_buf;
+    size_t out_n = 0;
+    int cur = 0, run = 0;
+    for (int y = 0; y < H; y++) {
+        int sy = (int)((int64_t)y * sh / H);
+        for (int x = 0; x < W; x++) {
+            int sx = (int)((int64_t)x * sw / W);
+            int black = src[(size_t)sy * (size_t)sw + (size_t)sx] != 0;
+            if (black == cur && run < 0x7fff) { run++; continue; }
+            if (run) out[out_n++] = (uint16_t)(cur ? (0x8000u | (uint32_t)run) : (uint32_t)run);
+            cur = black; run = 1;
+        }
+    }
+    if (run) out[out_n++] = (uint16_t)(cur ? (0x8000u | (uint32_t)run) : (uint32_t)run);
+    out[out_n++] = 0;
+    free(src);
+    return hle_va(rle_buf);
+}
+
 void i76_mouse_display_size(int *w, int *h) {
     int idx = (int)MEM32(0x5DD360);
     if (idx < 1 || idx > 7) idx = cur_index();

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Interstate '76
+Comment=Interstate '76 recompilation (requires imported game data)
+Exec=i76
+Icon=i76
+Categories=Game;ActionGame;
+Terminal=true

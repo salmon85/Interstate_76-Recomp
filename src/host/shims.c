@@ -17,6 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "win32hle.h"
 #include "i76.h"
@@ -169,7 +172,11 @@ static void k_CopyFileA(void) {                         /* (src, dst, failIfExis
     }
     if (close(out) != 0) ok = 0;
     close(in);
+#ifdef _WIN32
+    if (ok && !MoveFileExA(tmp, b, MOVEFILE_REPLACE_EXISTING)) ok = 0;
+#else
     if (ok && rename(tmp, b) != 0) ok = 0;
+#endif
     if (!ok) unlink(tmp);
     if (ok) hle_path_changed();
     else hle_set_last_error(5);

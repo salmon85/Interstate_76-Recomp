@@ -149,6 +149,7 @@ uint32_t i76_export(const char *dll, const char *name) {
 static int system_dll(const char *dll) {
     static const char *sys[] = { "kernel32", "user32", "gdi32", "advapi32", "version", "winmm", "ole32", "shell32",
                                  "imm32", "wsock32", "dsound", "dinput", "ddraw", "msvcrt", "dplayx", "anetdll",
+                                 "win32",
                                  "smackw32", "viddll", "comctl32", "comdlg32", "ntdll", "crtdll",
                                  "glide2x", NULL };
     for (int i = 0; sys[i]; i++) {

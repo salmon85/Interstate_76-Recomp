@@ -6,9 +6,26 @@ Nitro-upgraded `I76.EXE` (and its DLLs) to native C, on the
 [pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain and its
 `runtime/win32hle` host. No emulator, no Wine.
 
-You bring your own discs: nothing from the game is in this repository, and no
-generated source either (the lifted C is written to the gitignored
-`src/recomp/gen/`).
+You bring your own discs or GOG installers: nothing from the game is in this
+repository or release downloads, and no generated source either (the lifted C
+is written to the gitignored `src/recomp/gen/`).
+
+On first start the executable's built-in importer looks for either:
+
+- the three retail disc images: `I76_CD1.ISO`, `I76_CD2.BIN` + `I76_CD2.CUE`,
+  and `Nitro_Pack_for_Interstate76.bin` + `Nitro_Pack_for_Interstate76.cue`
+  (CD audio tracks are encoded to MP3), or
+- the two GOG installers: `setup_interstate76_2.1.0.17.exe` and
+  `setup_interstate76_nitro_pack_2.1.0.17.exe`.
+
+It checks the current directory, the executable's directory and their
+`Disc Images`/`discs` subfolders; if any needed source is missing it asks for
+the folder/file path. Imported data is stored in
+`~/.config/i76-recomp/game` on Linux (`$XDG_CONFIG_HOME/i76-recomp/game` if
+`XDG_CONFIG_HOME` is set) or `%APPDATA%\i76-recomp\game` on Windows. Use
+`--source DIR` to point at another folder, `--data-dir DIR` to choose another
+config root, and `--import` to force a re-import. An existing folder can
+still be used directly with `--game DIR`.
 
 ## Status
 
@@ -91,27 +108,20 @@ answers `GetLogicalDrives`, `GetDriveTypeA` and `GetVolumeInformationA`
 accordingly (`src/host/shims.c`).
 
 CD audio goes through MCI (`mciSendCommandA`), answered by `src/host/mci.c`.
-The default source is the GOG version's MP3 music folder (`<game>/music`,
-falling back to `<game>/app/music`), decoded with the bundled CC0 minimp3
-decoder. GOG's `music/*.mp3` files are rips of the original Red Book disc with
-four tracks rotated; the host remaps engine disc track numbers to files
-(`3->16`, `15->17`, `16->15`, `17->3`, identity otherwise) and derives the MCI
-track table from the file durations. Extract the base GOG music with:
-
-```sh
-innoextract -d /tmp/i76-gog -I 'app/music/*' \
-  "Disc Images/setup_interstate76_2.1.0.17.exe"
-mkdir -p game/music && cp /tmp/i76-gog/app/music/*.mp3 game/music/
-```
-
-Do not copy the Nitro Pack installer's music into `game/music`: those files
-belong to the separate `nitro.exe` expansion, not this lifted `I76.EXE`.
+The default source is the game's MP3 music folder (`<game>/music`, falling
+back to `<game>/app/music`), decoded with the bundled CC0 minimp3 decoder.
+The built-in importer copies the base GOG installer's `music/2..17.mp3` or
+encodes the CD2 Red Book tracks to MP3 using the same filenames; the host
+remaps engine disc track numbers to files (`3->16`, `15->17`, `16->15`,
+`17->3`, identity otherwise) and derives the MCI track table from the file
+durations. Do not copy the Nitro Pack installer's music into `game/music`:
+those files belong to the separate `nitro.exe` expansion, not this lifted
+`I76.EXE` (the disc importer puts Nitro's tracks in `nitro_music/`).
 If no complete MP3 set is present, the host falls back to the original CD
-audio in the `I76_CD2.CUE`/`I76_CD2.BIN` image in `Disc Images/` (or the path
-in `I76_CD_CUE`). `I76_MUSIC=gog|cd|off` forces a source, `I76_MUSIC_DIR`
-points at another GOG `music` folder, `I76_MUSIC_LOG=1` logs the resolved
-track/file playback, and `I76_MUSIC_DUMP=FILE` writes the mixed 44.1 kHz
-stereo s16 PCM for tests.
+audio in the `I76_CD2.CUE`/`I76_CD2.BIN` image (or the path in `I76_CD_CUE`).
+`I76_MUSIC=gog|cd|off` forces a source, `I76_MUSIC_DIR` points at another
+`music` folder, `I76_MUSIC_LOG=1` logs the resolved track/file playback, and
+`I76_MUSIC_DUMP=FILE` writes the mixed 44.1 kHz stereo s16 PCM for tests.
 
 ## Building
 
@@ -122,10 +132,11 @@ and `unicorn`, and SDL2 + SDL2_ttf development packages.
 # 1. the toolkit beside the project (either ../pcrecomp or ./pcrecomp)
 git clone https://github.com/sp00nznet/pcrecomp pcrecomp
 
-# 2. game files: the contents of CD 1 and CD 2 (and the Nitro Pack's UPGRADE
-#    folder) extracted into ./game, with the 1998 Nitro I76.EXE:
+# 2. game files for analysis (the 1998 Nitro I76.EXE and its modules):
 #    I76.EXE, I76SHELL.DLL, STRLKUP.DLL, ZDX5DRAW.DLL, ZGLIDE.DLL, I76.ZFS, I76.ZIX,
-#    MISSIONS/, CUTSCENE/, MISS16/, MISS8/, ...  (see docs/INSTALL.md)
+#    MISSIONS/, CUTSCENE/, MISS16/, MISS8/, ...; put them in ./game or use
+#    --game DIR for testing. End users do not need this: the executable's
+#    built-in importer creates the config-dir game data on first start.
 
 # 3. analyse, lift, build
 python3 tools/gen/analyse.py game work/analysis
@@ -133,15 +144,34 @@ python3 run_lift.py --work work/analysis --out src/recomp/gen
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build
 
-# 4. run
+# 4. run (imports on first start, or pass --game DIR)
+./build/i76 --source "Disc Images" --run
 ./build/i76 --game game --run
+```
+
+Windows cross-build (mingw-w64 `x86_64-w64-mingw32` plus SDL2 and SDL2_ttf
+MinGW development packages extracted into `work/win-deps` or passed with
+`-DSDL2_MINGW_DIR=... -DSDL2_TTF_MINGW_DIR=...`):
+
+```sh
+cmake -S . -B build_win -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_TOOLCHAIN_FILE=tools/mingw-x86_64.cmake
+cmake --build build_win
+# copy SDL2.dll, SDL2_ttf.dll and libwinpthread-1.dll beside i76.exe
+```
+
+The Linux AppImage is built from `build/i76` with `linuxdeploy`/`appimagetool`
+using `packaging/i76.desktop` and `packaging/i76.png`; the Windows zip
+contains `i76.exe`, `SDL2.dll`, `SDL2_ttf.dll`, `libwinpthread-1.dll` and this
+README.
 ```
 
 `GEN_OPT` defaults to `-O1` for the lifted C (about 150 fps headless in
 TRAINING); use `-DGEN_OPT=-O0` only when debugging, as it drops to ~20 fps.
 
-Options: `--headless`, `--game DIR`, `--fullscreen`, `--mute`, `--verbose`,
-`--frames N`, `--shot FILE.bmp`, `--watchdog SECONDS`.
+Options: `--headless`, `--game DIR`, `--data-dir DIR`, `--source DIR`,
+`--import`, `--fullscreen`, `--mute`, `--verbose`, `--frames N`,
+`--shot FILE.bmp`, `--watchdog SECONDS`.
 
 In a mission, drive with the numeric keypad arrows (8/2/4/6). The dedicated
 arrow keys glance/look around, Space or the left mouse button fires, Enter
@@ -165,7 +195,11 @@ the Options Menu.
 | `src/host/fpu.c` | `recomp_fldcw`: syncs guest x87 rounding mode to host `fesetround` |
 | `src/host/keys.c` | SDL key hook: real PS/2 scan codes for keypad keys (vanilla controls) |
 | `src/host/engine.c` | Fixed-step physics, render interpolation, 20 Hz AI/effect parity, collision timing/dedupe, detail distances and HUD squeeze |
-| `src/host/main.c` | the host program, guest command-line forwarding (`-glide` default), screenshots, frame pump |
+| `src/host/main.c` | the host program, config-dir import at startup, guest command-line forwarding (`-glide` default), screenshots, frame pump |
+| `src/host/importer.c`, `importer.h` | built-in game-data importer: CD ISO9660/BIN/CUE reader, CDDA->MP3 via bundled shine, Inno Setup 5.5.0 reader with bundled LZMA, config-dir source detection and prompts |
+| `third_party/lzma/` | public-domain LZMA1/LZMA2 decoder (Inno Setup headers and data chunks) |
+| `third_party/shine/` | bundled fixed-point MP3 encoder (CDDA track import) |
+| `packaging/` | AppImage desktop entry and generated application icon |
 | `src/host/display.c` | resolution mode table/labels, HUD layout rebuild, Hor+ FOV/aspect, first-start detection and high presets, Graphic Detail options (Fullscreen / Graphics API / FPS Limit), persistence and frame pacing |
 | `src/host/glide.c` | host `glide2x` shim: Glide state, `GrVertex`/`GrTexInfo` decode, texture conversion/cache, batching, RGB565 LFB lock/unlock and swap/presentation |
 | `src/host/glide_backend.h`, `glide_gl.c`, `glide_vk.c`, `glide_d3d.c`, `glide_soft.c` | backend-agnostic Glide render targets: OpenGL/GLES, Vulkan, Windows Direct3D 11, CPU software fallback |
