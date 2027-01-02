@@ -64,3 +64,6 @@
 - [x] Fix Glide FPS-0 freeze while simulation continues: raise TMU to 8 MB and skip ZGLIDE's hardcoded 2 MB texture-heap rewind (cache flushes suppress `grBufferSwap`)
 - [x] Fix missing/misrendered 3D cockpit roof band on Glide: gate chroma/alpha discard on texture actually contributing to RGB or blended alpha so coloured 2D polygons ignore stale bound textures
 - [x] Verify TMU fix in loaded mission drive (peak heap 3.6 MB, no cache resets/skipped swaps), cockpit roof/top band, pause menu, and T01->T02 campaign rendering; restore user saves/config
+- [x] Fix MCI track table: answer per-track `MCI_STATUS_POSITION` (`MCI_TRACK`) with each track's TMSF start so the game's TOC builder gets real track starts; report `MCI_MODE_PAUSE` and fix stop/pause/resume state
+- [x] Add GOG MP3 music playback from `game/music/2..17.mp3` with minimp3 and disc-order remap (`3->16`, `15->17`, `16->15`, `17->3`), keeping BIN/CUE CDDA fallback and source-override env vars
+- [x] Verify menu/T01/T02 music (PCM bit-match for GOG and CDDA), T02 track-3 remap, pause/resume continuity, and Esc pause menu; restore user saves/config and document in README/docs

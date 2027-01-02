@@ -42,7 +42,7 @@ extern const win32hle_shim i76_mci_shims[];
 extern const win32hle_shim i76_smack_shims[];
 
 /* mci.c */
-void i76_mci_init(const char *cue);
+void i76_mci_init(const char *game, const char *cue);
 /* keys.c: SDL scancode hook installed as hle_screen_key_hook */
 int i76_key_hook(int sdl_scancode, int down);
 

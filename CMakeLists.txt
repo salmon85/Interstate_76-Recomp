@@ -84,10 +84,10 @@ list(FILTER HLE_SOURCES EXCLUDE REGEX "user32\\.c$")
 list(APPEND HLE_SOURCES "${HLE_USER32_SRC}")
 
 add_executable(i76
-  src/host/main.c src/host/loader.c src/host/shims.c src/host/smack.c src/host/msvcrt.c src/host/mci.c src/host/fpu.c src/host/keys.c src/host/display.c src/host/engine.c src/host/glide.c
+  src/host/main.c src/host/loader.c src/host/shims.c src/host/smack.c src/host/msvcrt.c src/host/mci.c src/host/minimp3_impl.c src/host/fpu.c src/host/keys.c src/host/display.c src/host/engine.c src/host/glide.c
   src/host/glide_soft.c src/host/glide_gl.c src/host/glide_vk.c src/host/glide_d3d.c
   ${HLE_SOURCES} pcrecomp/runtime/cdda/cdda.c)
-target_include_directories(i76 PRIVATE src/host ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32 ${PCRECOMP}/runtime/cdda)
+target_include_directories(i76 PRIVATE src/host ${GEN_DIR} ${HLE} ${PCRECOMP}/runtime/recomp32 ${PCRECOMP}/runtime/cdda ${CMAKE_SOURCE_DIR}/third_party/minimp3)
 target_compile_definitions(i76 PRIVATE ${I76_RECOMP_DEFS})
 if(I76_MEM_BASE)
   target_compile_definitions(i76 PRIVATE RECOMP_MEM_BASE=${I76_MEM_BASE})

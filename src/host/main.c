@@ -766,7 +766,7 @@ int main(int argc, char **argv) {
             snprintf(cue, sizeof cue, "%s/%s", full, cands[k]);
             if (access(cue, R_OK) == 0) found = cue;
         }
-        i76_mci_init(found);
+        i76_mci_init(full, found);
     }
     hle_set_drive('C', full);
     hle_set_drive('D', full);   /* CD2: CUTSCENE, MISSIONS */

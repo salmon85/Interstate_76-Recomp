@@ -20,7 +20,7 @@ generated source either (the lifted C is written to the gitignored
 | Display | Widescreen and high-resolution modes (1920x1080, 1920x1200, 1600x900, 1280x720, 1280x800, 1024x768, 640x480) and a Fullscreen On/Off option, selectable from the shell's and the in-game Graphic Detail menus. First start detects the desktop mode, sizes the window to its shape and sets graphics options to high. Hor+ widescreen FOV, scaled/centred HUD with HUD-sprite squeeze, a 2500 m rear-view mirror, and extended visual detail: 1500 m far clip, terrain shape detail x8, terrain/road textures x8, object LOD x8, shadows to 200 m, roads to 1500 m, and ground clutter to 300 m |
 | Main menu | The game's own front end runs and draws: logo, OPTIONS / EXIT / TRIP / MELEE |
 | OPTIONS + submenus | OPTIONS (the diner slip), TRIP and MELEE submenus draw and take mouse input |
-| CD audio | `mciSendCommandA` answered on pcrecomp's `cdda` from `I76_CD2.CUE` |
+| CD audio | `mciSendCommandA` answered by `src/host/mci.c` on the GOG version's `music/2..17.mp3` (minimp3 decode, with the four-file disc-track remap) or the `I76_CD2.CUE`/`BIN` Red Book image through pcrecomp's `cdda`; menu, mission and return-to-shell tracks play and pause/resume follows the game |
 | Shell screens | AUTO MELEE driver entry form (`C024` / `send:C024:6:6`), CHASSIS CONFIGURATION FORM (`CONFIGURE CHASSIS`), PARTS CATALOG, post-mission CAR / VAN INVENTORY + FIELD SALVAGE (Tad's Auto Salvage), BUILD AND REPAIR FORM, and Save/Load Bookmark screens (save writes `savegame.dir` / `save*.cmp`; load restores the saved inventory/salvage state), with the real vehicle data (ABX LEPRECHAUN/GTA, PICARD PINANA, parts, weights) |
 | 3D renderer | Default 3D path is the game's Glide renderer: lifted `ZGLIDE.DLL` on a host `glide2x` shim (Glide state, vertex/texture decode, batching, RGB565 LFB composition at the selected render size with 2D HUD/menus/FMVs) with OpenGL/GLES, Vulkan, build-gated Direct3D (Windows) and CPU software backends. The Graphics API setting selects the backend and falls back to software when unavailable |
 | 3D in-game | TRIP -> TRAINING (`A01.MSN`, f20=2), TRIP -> NEW TRIP (`T01.MSN` trip mission, f20=2), and AUTO MELEE entry form -> scenario row (112,115) -> ENTER AREA (f20=4) all work. The mission frame loop renders the world and the in-game cockpit (50 CAL MG / BLOXDROPPER, radar, damage panel, gear) at the selected display mode (up to 1920x1080 / 1920x1200), and vanilla controls respond (numeric keypad arrows drive, dedicated arrows glance/look, Space or left mouse fires, WASD keeps its stock bindings) once the opening mission script finishes; `I76_AUTO` recipes in `docs/NOTES.md`. The simulation runs on a fixed 24 Hz physics step with render interpolation (including scripted/cutscene cameras) and 20 Hz AI/effect parity, so 30/60/120/165 FPS settings keep the same physics and AI timing as stock 20 FPS; failing a mission and choosing Resume restarts it cleanly, the B weapon-zoom/binocular mask also works in the widescreen modes without the near ground flickering away to sky, and pressing C plays the CB poetry routine with the hand-with-radio sprite raised in both the 3D cockpit and the 2D dash. The in-game Options Menu (Esc) draws its labels/prices and its rows, Graphic Detail settings and Done/Cancel buttons respond to the mouse in every widescreen mode; closing the pause menu no longer resets fullscreen/API/FPS, and T03 night headlights project soft twin-lobe beams ~200 m down the road instead of a flat white overlay. Render interpolation also smooths over presentation hitches so in-engine cutscene cars do not skip. Guest x87 rounding-mode sync removes the horizontal span seams in the 3D view |
@@ -90,9 +90,28 @@ The game checks drive volume labels at start-up: `I76_CD2` (CD 2) and
 answers `GetLogicalDrives`, `GetDriveTypeA` and `GetVolumeInformationA`
 accordingly (`src/host/shims.c`).
 
-CD audio goes through MCI (`mciSendCommandA`), answered by `src/host/mci.c` on
-pcrecomp's `runtime/cdda`, from the `I76_CD2.CUE`/`I76_CD2.BIN` image in
-`Disc Images/` (or the path in `I76_CD_CUE`).
+CD audio goes through MCI (`mciSendCommandA`), answered by `src/host/mci.c`.
+The default source is the GOG version's MP3 music folder (`<game>/music`,
+falling back to `<game>/app/music`), decoded with the bundled CC0 minimp3
+decoder. GOG's `music/*.mp3` files are rips of the original Red Book disc with
+four tracks rotated; the host remaps engine disc track numbers to files
+(`3->16`, `15->17`, `16->15`, `17->3`, identity otherwise) and derives the MCI
+track table from the file durations. Extract the base GOG music with:
+
+```sh
+innoextract -d /tmp/i76-gog -I 'app/music/*' \
+  "Disc Images/setup_interstate76_2.1.0.17.exe"
+mkdir -p game/music && cp /tmp/i76-gog/app/music/*.mp3 game/music/
+```
+
+Do not copy the Nitro Pack installer's music into `game/music`: those files
+belong to the separate `nitro.exe` expansion, not this lifted `I76.EXE`.
+If no complete MP3 set is present, the host falls back to the original CD
+audio in the `I76_CD2.CUE`/`I76_CD2.BIN` image in `Disc Images/` (or the path
+in `I76_CD_CUE`). `I76_MUSIC=gog|cd|off` forces a source, `I76_MUSIC_DIR`
+points at another GOG `music` folder, `I76_MUSIC_LOG=1` logs the resolved
+track/file playback, and `I76_MUSIC_DUMP=FILE` writes the mixed 44.1 kHz
+stereo s16 PCM for tests.
 
 ## Building
 
@@ -139,7 +158,8 @@ the Options Menu.
 | `run_lift.py` | the multi-module lift driver (pcrecomp `tools/lift/generate.py` + `lift32`) |
 | `src/host/loader.c` | maps each module at its base, binds imports to lifted exports, host shims or data |
 | `src/host/msvcrt.c` | the MSVCRT.DLL the game imports, answered in C on libc |
-| `src/host/mci.c` | the CD-audio MCI device on pcrecomp's `cdda` (BIN/CUE) |
+| `src/host/mci.c` | the CD-audio MCI device: GOG MP3 tracks (minimp3, disc-order remap) and pcrecomp `cdda` BIN/CUE fallback |
+| `third_party/minimp3/` | CC0 single-header MP3 decoder used by `mci.c` (`minimp3_impl.c`) |
 | `src/host/shims.c` | virtual CD drives, anetdll shims, misc Win32 gaps |
 | `src/host/smack.c` | self-contained Smacker cutscene decoder and smackw32 API shims (video, palette, packed audio, DirectDraw presentation) |
 | `src/host/fpu.c` | `recomp_fldcw`: syncs guest x87 rounding mode to host `fesetround` |

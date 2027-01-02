@@ -23,12 +23,13 @@ to the campaign. Addresses are the rebased module bases this repo lifts with
   presents `D:` as `I76_CD2` and `E:` as `I76_CD1`, both pointing at the
   extracted `game/` folder, and answers `GetLogicalDrives`, `GetDriveTypeA` and
   `GetVolumeInformationA` from those labels.
-- CD audio: `mciSendCommandA` is answered in `src/host/mci.c` on pcrecomp's
-  `runtime/cdda` from `Disc Images/I76_CD2.CUE`; `MCI_SYSINFO_QUANTITY` has to
-  report **2** devices (one per virtual CD drive), `MCI_SYSINFO_NAME` returns
-  `cdaudio`, and `MCI_STATUS` has to answer `CURRENT_TRACK`,
-  `NUMBER_OF_TRACKS`, `POSITION` per track (TMSF) in a form the game's own
-  track-table builder accepts.
+- CD audio: `mciSendCommandA` is answered in `src/host/mci.c` from the GOG
+  installer's `music/2..17.mp3` (minimp3 decode with the GOG disc-track remap)
+  or pcrecomp's `runtime/cdda` on `Disc Images/I76_CD2.CUE`;
+  `MCI_SYSINFO_QUANTITY` reports **2** devices (one per virtual CD drive),
+  `MCI_SYSINFO_NAME` returns `cdaudio`, and `MCI_STATUS` answers
+  `CURRENT_TRACK`, `NUMBER_OF_TRACKS` and `POSITION` per track (TMSF) in the
+  form the game's own track-table builder accepts.
 - The front end runs: title, main menu, OPTIONS (the Joe's Fish Shack slip),
   TRIP and MELEE submenus. Scripted input in headless mode works
   (`I76_AUTO="ms:move:x:y,ms:click:x:y,ms:key:enter,ms:shot:file.bmp"`), and
@@ -1936,3 +1937,64 @@ draws keep their chroma cutout.  Verified in TRAINING and a loaded mission at
 1824x1024 Vulkan: the full dark roof band renders across the top behind the
 HUD instruments, the A-pillar and gauges are unchanged, and the pause menu
 still renders.
+
+## In-game music: GOG MP3s, BIN/CUE CDDA and the MCI track table
+
+The host's MCI CD-audio device never played anything before this fix. The
+game builds its track table in `sub_004249A0` from
+`MCI_STATUS_POSITION` queries with `MCI_STATUS_ITEM|MCI_TRACK` (item 2, flags
+`0x110`, track 1..17) and stores each answer as that track's TMSF start
+position. `src/host/mci.c` ignored `MCI_TRACK` and returned the current
+playback position instead: at startup that was lba 0, which `cur_fmt()` turned
+into TMSF track 1 / 0:00:00 (`0x01000000`) for every track. `sub_00424670`
+then asked `MCI_PLAY from=0x01000000 to=0x01000000`, which decoded to lba 0..1
+(one data sector, silence), so menu/mission music requests always played
+nothing. The fix answers per-track `MCI_STATUS_POSITION` with the track start
+in the active time format (`track << 24` for TMSF), and unifies the track
+table/TMSF/MSF/millisecond conversions for both music sources. `MCI_PAUSE`
+now reports `MCI_MODE_PAUSE` (529) instead of STOP and `MCI_STOP` clears
+`cdda`'s pause state, so the game's pause/resume state machine sees the right
+mode.
+
+Two sources are supported:
+
+- **GOG MP3 music** (`src/host/mci.c`): reads `<game>/music/2..17.mp3` (or
+  `<game>/app/music`), decoded by the CC0 `third_party/minimp3` headers in a
+  stream queue inside the SDL audio callback, with linear resampling to the
+  device rate. The GOG files are rips of the original Red Book disc, but
+  GOG's `3.mp3`/`15.mp3`/`16.mp3`/`17.mp3` are disc tracks 17/16/3/15 (lengths
+  match `I76_CD2.BIN`: 60.05 s, 62.24 s, 127.45 s, 59.21 s). The backend maps
+  engine disc track `N` to the matching file (`3->16`, `15->17`, `16->15`,
+  `17->3`, identity for 2, 4..14), keeps a virtual 17-track TOC (track 1 is
+  the data track, 171390 silent sectors) using each MP3's decoded duration,
+  and seeks/seams across track boundaries for multi-track runs. It is the
+  default when a complete MP3 set exists.
+- **BIN/CUE CDDA fallback** (pcrecomp `runtime/cdda` on
+  `Disc Images/I76_CD2.CUE`): used when no GOG music is present or when
+  forced with `I76_MUSIC=cd`/`I76_CD_CUE`. `I76_MUSIC=gog|cd|off` and
+  `I76_MUSIC_DIR` override selection; `I76_MUSIC_LOG=1` logs lifecycle/track
+  choices and `I76_MUSIC_DUMP=FILE` dumps the mixed 44.1 kHz stereo s16 PCM.
+
+Verified:
+
+- Menu: GOG track 13 resolved to `game/music/13.mp3` (tracks 13..13, lba
+  284130..294549); 8 s PCM dump matched the minimp3/ffmpeg decode of
+  `13.mp3` sample-for-sample (maxdiff 0). With `I76_MUSIC=cd`, menu track 13
+  resolved to lba 284085..294501 and its PCM matched raw `I76_CD2.BIN` track
+  13 sample-for-sample (maxdiff 0).
+- Campaign T01 -> salvage -> T02 recipe with `I76_MUSIC_LOG=1`: shell menu
+  `track 13 -> 13.mp3`, T01 `track 2 -> 2.mp3`, return-to-shell
+  `track 13 -> 13.mp3`, and T02 `track 3 -> 16.mp3` (Skeeter Gettin'
+  Medieval, not GOG's rotated `3.mp3` Theme). The T02 tail of the PCM dump
+  matched `16.mp3` from its first sample for 8.8 s (maxdiff 0).
+- Pause/resume: sending the game's `WM_ACTIVATEAPP` deactivate/activate
+  messages (`send:0x1C:0:0`, `send:0x1C:0:1`; the same path the Smacker movie
+  player uses through `sub_004234A0`/`sub_004234E0`) logged `PAUSE`/`RESUME`;
+  the GOG dump repeated T01's `2.mp3` with a 3.529 s silent gap and resumed at
+  the exact next sample (maxdiff 0 after resume). CDDA pause/resume logged
+  `PAUSE`/`RESUME`. (Esc's 0x10 Options Menu toggles normally in this Nitro
+  1998 build without calling the CD pause path; focus loss and movies do.)
+- `I76_MUSIC=off` still boots the front end; user saves/config (`I76PLYR.DEF`,
+  `reconfig.spc`, `save002.cmp`, `savegame.dir`) were restored from the
+  snapshot and hash-checked after testing. `game/music/` holds the base GOG
+  installer's `2..17.mp3` files for the default GOG path.
