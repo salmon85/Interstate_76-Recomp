@@ -521,6 +521,17 @@ def i76_fixups(body):
             'L_01C02B63:\n'
             '    { int _bx = 8; while (_bx >= 0) { if (edi & (1u << _bx)) break; _bx--; } if (_bx > ecx) ecx = _bx; }\n'
             '    esi = MEM32(esp + 0x1C); /* 0x01C02B63: mov esi, dword ptr [esp + 0x1c] */')
+        # The Voodoo 1 "no texture across 2 MB" rule rewinds the texture heap
+        # to hardcoded 0x200000 once an allocation passes the current
+        # ([0x1C23D88] << 20)-byte boundary (2 MB, then 4 MB, ...), which on
+        # a larger TMU leaves resident textures behind and makes ZGLIDE
+        # thrash its texture cache (each flush skips frame swaps).
+        # Skip the check unconditionally (jne +0x26 -> jmp +0x26).
+        body = body.replace(
+            'L_01C02C9A:\n'
+            '    if (recomp_cond_cf(_flag_k, _flag_a, _flag_b, CC_NE, _cf)) goto L_01C02CC2; /* 0x01C02C9A: jne 0x1c02cc2 */',
+            'L_01C02C9A:\n'
+            '    goto L_01C02CC2; /* I76: skip hardcoded 2 MB texture heap rewind */')
     if 'RECOMP_ENTER(0x00433DF0u)' in body:
         # Glide renderer init: size the device/render context from the selected
         # widescreen/display mode instead of the stock 640x480, and keep every

@@ -1859,3 +1859,80 @@ regenerated with `glslc -mfmt=c`, OpenGL, Direct3D, software) implement
 factor `LOCAL` for alpha combine and `ONE_MINUS_LOCAL` per channel.  These
 changes were verified with T03/T01/TRAINING renders on Vulkan, OpenGL and
 the software backend.
+
+### Glide frame freezes (FPS 0 with the simulation still running)
+
+On the Glide renderer, mission scenes could stall presentation for one or
+more seconds while game logic (and audio) kept advancing; the screen stayed
+on the last presented frame, so Esc changed the pause state but the pause
+menu could not appear, and when presentation resumed the car had kept
+moving and crashed.  The freeze was specific to the Glide path.
+
+The lifted `ZGLIDE.DLL` manages the TMU texture heap itself with a bump
+allocator (`[0x1C24210]`).  Our `glide2x` shim reported a 2 MB TMU
+(`grTexMaxAddress` 0x1FFFF8), and ZGLIDE's texture builder `sub_01C02B40`
+also carries a legacy Voodoo 1 "no texture across 2 MB" rule: once the next
+allocation passes `[0x1C23D88] << 20` (initialized to 2 MB), it rewinds the
+heap pointer to hardcoded 0x200000 and advances that boundary by 2 MB.
+At a 2 MB TMU this makes allocations fail whenever a scene's new textures
+push the bump heap past 2 MB: ZGLIDE requests a texture-cache reset
+(`[0x1D7D278] = 1`), and `RefreshDisplay` (`sub_01C02EE0`) calls
+`sub_01C017E0` to flush the whole texture cache **without calling
+`grBufferSwap`**, then its 20-frame rewind counter (`[0x1D7D274]`) keeps
+suppressing swaps while further texture allocations miss.  In a busy
+mission the working set exceeds 2 MB, so consecutive flushes leave frames
+unpresented for seconds while the simulation loop keeps running.  This also
+matches the 0 FPS symptom: only `grBufferSwap`/presentation stops, not the
+simulation.  (The MCI/CD-audio path was checked too: our host MCI shim
+always accepts the cdaudio open/status queries and never blocks or retries,
+so the Wine/GStreamer MCI retry loop is not involved.)
+
+Fix:
+
+- `src/host/glide.c`: `GLIDE_TMU_BYTES` is now 8 MB (0x800000; the
+  `GrSstQueryHardware` tmuRam field reports 8 MB and `grTexMaxAddress` is
+  0x7FFFF8).  The host texture cache already keys 24-bit TMU addresses and
+  holds 32768 slots, so the larger address range needs no other shim change.
+- `run_lift.py` `i76_fixups()`: skips ZGLIDE's hardcoded 2 MB texture-heap
+  rewind in `sub_01C02B40` (`jne +0x26` at 0x1C02C9A -> unconditional jump
+  to the post-rule block at 0x1C02CC2), so the heap uses the full 8 MB
+  instead of rewinding over resident textures.
+
+Verified with a campaign save (save002) loaded through the shell and driven
+with firing: with temporary instrumentation the heap peaked at 0x373780
+(3.6 MB, above the old 2 MB limit) with zero ZGLIDE cache-reset flags and
+zero skipped refreshes, steady ~120 fps at 1824x1024 Vulkan; before the
+change the same scene hit the boundary rewind at frame 701 and flushed the
+cache.  The pause menu still draws and the cockpit roof renders in the same
+mission.
+
+### Missing 3D cockpit roof/top band on Glide
+
+The cockpit frame (A-pillar, roof/headliner band, lower frame) is emitted as
+ZGLIDE Render command 0xF 2D colour-indexed polygons (`sub_004260D0` ->
+`0x4282E0`, flags 0x001, palette indices 0xFA/0xFC).  ZGLIDE's command 0xF
+handler sets `grColorCombine(LOCAL, ...)` for those polygons but leaves the
+alpha combine state and bound texture from the previously drawn textured HUD
+polygon (`SCALE_OTHER, ONE, CONSTANT, TEXTURE`).  Our backends' batch state
+set `chroma_enable = has_texture && chroma_mode == ENABLE`; because
+`state_uses_texture()` also looks at the alpha combine, the coloured roof
+triangles sampled whatever stale texture happened to be bound (the mirror
+texture 0x165380, damage/ammo panel 0x18D380, etc.) at UV (0,0), and the
+fragment shaders discarded fragments whose alpha was < 0.5 or whose RGB
+matched the chroma key.  Which texture was left bound before the roof
+polygons varied by frame/scene, so the roof band was missing or corrupted
+while the A-pillar survived when the stale texture happened to be the 8x8
+solid 0x0E1280.  Logging `grDrawTriangle` at swap 2080 showed the roof
+triangles were being submitted (with the stale texture) and dropped by the
+chroma/alpha test.
+
+Fix: `src/host/glide.c` now computes `combine_uses_texture()` for both RGB
+and alpha combine states and `blend_uses_alpha()` for the blend factors, then
+enables chroma/alpha discard only when the texture actually contributes to
+the output: the RGB combine reads the texture, or the alpha combine reads
+the texture and blending uses alpha.  Coloured 2D polygons whose RGB combine
+is `LOCAL` with blending off ignore the stale texture; textured HUD/light
+draws keep their chroma cutout.  Verified in TRAINING and a loaded mission at
+1824x1024 Vulkan: the full dark roof band renders across the top behind the
+HUD instruments, the A-pillar and gauges are unchanged, and the pause menu
+still renders.

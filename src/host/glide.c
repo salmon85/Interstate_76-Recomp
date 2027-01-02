@@ -27,7 +27,7 @@
 #define RV(v, n) RET((uint32_t)(v), (n))
 
 #define GLIDE_TMU_COUNT 1
-#define GLIDE_TMU_BYTES 0x200000u       /* Voodoo 1: 2 MB per TMU */
+#define GLIDE_TMU_BYTES 0x800000u       /* 8 MB TMU (avoids ZGLIDE 2 MB texture rewinds) */
 #define GLIDE_BIAS 786432.0f            /* 0x49400000, ZGLIDE screen bias */
 #define GLIDE_W GLIDE_TARGET_W
 #define GLIDE_H GLIDE_TARGET_H
@@ -336,6 +336,25 @@ static void encode_vertex(const gr_vertex_t *gv, glide_vertex_t *v) {
     v->oow = gv->oow;
 }
 
+static int combine_uses_texture(int fn, int fac, int other) {
+    /* LOCAL / LOCAL_ALPHA / ZERO do not read OTHER or the factor. */
+    if (fn == GR_COMBINE_FUNCTION_ZERO || fn == GR_COMBINE_FUNCTION_LOCAL ||
+        fn == GR_COMBINE_FUNCTION_LOCAL_ALPHA) return 0;
+    if (fn >= GR_COMBINE_FUNCTION_SCALE_OTHER && fn <= GR_COMBINE_FUNCTION_SCALE_OTHER_MINUS_LOCAL_ADD_LOCAL_ALPHA &&
+        other == GR_COMBINE_OTHER_TEXTURE) return 1;
+    if (fac == GR_COMBINE_FACTOR_TEXTURE_ALPHA || fac == GR_COMBINE_FACTOR_ONE_MINUS_TEXTURE_ALPHA) return 1;
+    if (fac == GR_COMBINE_FACTOR_OTHER_ALPHA && other == GR_COMBINE_OTHER_TEXTURE) return 1;
+    return 0;
+}
+static int blend_uses_alpha(const glide_batch_state_t *bs) {
+    if (bs->blend_src_rgb == GR_BLEND_ONE && bs->blend_dst_rgb == GR_BLEND_ZERO) return 0;
+    int f[4] = { bs->blend_src_rgb, bs->blend_dst_rgb, bs->blend_src_a, bs->blend_dst_a };
+    for (int i = 0; i < 4; i++)
+        if (f[i] == GR_BLEND_SRC_ALPHA || f[i] == GR_BLEND_DST_ALPHA ||
+            f[i] == GR_BLEND_ONE_MINUS_SRC_ALPHA || f[i] == GR_BLEND_ONE_MINUS_DST_ALPHA ||
+            f[i] == GR_BLEND_ALPHA_SATURATE) return 1;
+    return 0;
+}
 static int state_uses_texture(void) {
     if (!g_gs.tex_present) return 0;
     int rgb_fn = g_gs.combine_rgb_fn;
@@ -386,7 +405,10 @@ static void make_batch_state(glide_batch_state_t *bs) {
     bs->blend_dst_rgb = g_gs.blend_dst_rgb;
     bs->blend_src_a = g_gs.blend_src_a;
     bs->blend_dst_a = g_gs.blend_dst_a;
-    bs->chroma_enable = bs->has_texture && (g_gs.chroma_mode == GR_CHROMAKEY_ENABLE);
+    int rgb_tex = combine_uses_texture(g_gs.combine_rgb_fn, g_gs.combine_rgb_fac, g_gs.combine_rgb_other);
+    int a_tex = combine_uses_texture(g_gs.combine_a_fn, g_gs.combine_a_fac, g_gs.combine_a_other);
+    bs->chroma_enable = bs->has_texture && (g_gs.chroma_mode == GR_CHROMAKEY_ENABLE) &&
+                        (rgb_tex || (a_tex && blend_uses_alpha(bs)));
     bs->chroma_r = ((g_gs.chroma_value >> 16) & 255) / 255.0f;
     bs->chroma_g = ((g_gs.chroma_value >> 8) & 255) / 255.0f;
     bs->chroma_b = (g_gs.chroma_value & 255) / 255.0f;

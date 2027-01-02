@@ -61,3 +61,6 @@
 - [x] Harden Glide texture cache (32768 slots, flush batch on texture download) and fix alpha-combine LOCAL/ONE_MINUS_LOCAL shader parity
 - [x] Smooth multi-step cutscene catch-up hitches in `i76_stepper_begin` so in-engine cutscene cars do not skip/regress
 - [x] Verify T03 headlights on Vulkan/OpenGL/software, TRAINING pause menu, T01/T03 intro smoothness, 20 FPS smoke; restore user saves/config
+- [x] Fix Glide FPS-0 freeze while simulation continues: raise TMU to 8 MB and skip ZGLIDE's hardcoded 2 MB texture-heap rewind (cache flushes suppress `grBufferSwap`)
+- [x] Fix missing/misrendered 3D cockpit roof band on Glide: gate chroma/alpha discard on texture actually contributing to RGB or blended alpha so coloured 2D polygons ignore stale bound textures
+- [x] Verify TMU fix in loaded mission drive (peak heap 3.6 MB, no cache resets/skipped swaps), cockpit roof/top band, pause menu, and T01->T02 campaign rendering; restore user saves/config
