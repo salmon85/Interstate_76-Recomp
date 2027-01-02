@@ -74,3 +74,4 @@
 - [x] Verify importer from disc and GOG sources into clean config dirs (files/hashes, CDDA MP3 durations, main menu + T01 mission, music playback), plus interactive prompt path
 - [x] Cross-compile 64-bit Windows exe (mingw-w64, SDL2/SDL2_ttf, D3D11) and build Linux AppImage with bundled SDL2/SDL2_ttf/FreeType/HarfBuzz
 - [x] Verify Windows exe module loading, importer and T01 rendering under Wine; verify AppImage headless launch; replace existing `another.sat` atomically on Windows in `CopyFileA`
+- [x] Update README/docs/TODO, commit/push, zip and publish release v0.5 (GitHub release assets: AppImage + win64 zip)
